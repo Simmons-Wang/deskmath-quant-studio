@@ -118,7 +118,12 @@ export const api = {
       body: JSON.stringify(body),
     }),
   synthesizeCloudTts: (body: { text: string; rate: number }) =>
-    requestJson<{ available: boolean; mediaUrl?: string }>("/api/tts", {
+    requestJson<{
+      available: boolean;
+      mediaUrl?: string;
+      audioBase64?: string;
+      contentType?: string;
+    }>("/api/tts", {
       method: "POST",
       body: JSON.stringify(body),
     }),

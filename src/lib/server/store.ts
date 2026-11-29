@@ -148,7 +148,11 @@ function defaultRawSettings(): StoredSettingsRaw {
     speechRate: 1.25,
     voiceName: "",
     soundEnabled: true,
-    cloudTtsEnabled: process.env.GCP_TTS_ENABLED === "true",
+    cloudTtsEnabled:
+      process.env.GCP_TTS_ENABLED === "false"
+        ? false
+        : process.env.GCP_TTS_ENABLED === "true" ||
+          process.env.STORAGE_BACKEND === "gcp",
     aiProvider: envKey ? "gemini" : "builtin",
     geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL ?? "gemini-2.5-flash",
     geminiLiteModel: process.env.GEMINI_LITE_MODEL ?? "gemini-2.5-flash-lite",

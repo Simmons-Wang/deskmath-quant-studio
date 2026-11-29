@@ -405,7 +405,7 @@ export async function getOrSynthesizeCloudTts(
   store: DeskMathStore,
   text: string,
   speakingRate: number,
-): Promise<{ mediaPath: string } | null> {
+): Promise<{ mediaPath: string; buffer: Buffer; contentType: string } | null> {
   const clampedRate = Math.min(2.2, Math.max(0.7, Number(speakingRate.toFixed(2))));
   const voiceName = process.env.GCP_TTS_VOICE ?? "en-US-Neural2-D";
   const hash = createHash("sha256")
@@ -416,7 +416,11 @@ export async function getOrSynthesizeCloudTts(
 
   const cached = await store.readMedia(mediaPath);
   if (cached) {
-    return { mediaPath };
+    return {
+      mediaPath,
+      buffer: cached.buffer,
+      contentType: cached.contentType,
+    };
   }
 
   // Synthesize via Google Cloud Text-to-Speech API using ADC on Cloud Run or GOOGLE_TTS_API_KEY
@@ -451,8 +455,16 @@ export async function getOrSynthesizeCloudTts(
     if (!data.audioContent) return null;
 
     const audioBuffer = Buffer.from(data.audioContent, "base64");
-    await store.writeMedia(mediaPath, audioBuffer, "audio/mpeg");
-    return { mediaPath };
+    try {
+      await store.writeMedia(mediaPath, audioBuffer, "audio/mpeg");
+    } catch {
+      // Non-fatal if GCS cache write fails; still return synthesized audio
+    }
+    return {
+      mediaPath,
+      buffer: audioBuffer,
+      contentType: "audio/mpeg",
+    };
   } catch {
     return null;
   }

@@ -44,7 +44,9 @@ import { api } from "@/lib/client/api";
 import {
   getSpeechRecognitionCtor,
   hasSpeechSynthesis,
+  isIosDevice,
   playCue,
+  setAudioSessionType,
   speakMathPrompt,
   stopSpeaking,
   unlockAudioAndSpeechOnGesture,
@@ -114,6 +116,8 @@ export function TrainArena({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [testingVoice, setTestingVoice] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [peekVisual, setPeekVisual] = useState(false);
 
@@ -134,6 +138,7 @@ export function TrainArena({
   const currentProblemRef = useRef<MathProblem | null>(null);
   const attemptsRef = useRef<LocalAttempt[]>([]);
   const cancelSpeakRef = useRef<(() => void) | null>(null);
+  const cancelTestVoiceRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -177,6 +182,12 @@ export function TrainArena({
   const speechRecSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
   const ttsSupported = useMemo(() => hasSpeechSynthesis(), []);
 
+  const unlockForVoice = useCallback(() => {
+    unlockAudioAndSpeechOnGesture({
+      primeSpeech: settings.cloudTtsEnabled || isIosDevice(),
+    });
+  }, [settings.cloudTtsEnabled]);
+
   const stopRecognition = useCallback(() => {
     const rec = recognitionRef.current;
     if (rec) {
@@ -191,6 +202,7 @@ export function TrainArena({
       }
     }
     setIsListening(false);
+    setAudioSessionType("playback");
   }, []);
 
   const finishSession = useCallback(
@@ -343,6 +355,7 @@ export function TrainArena({
           }
         };
 
+        setAudioSessionType("play-and-record");
         recognitionRef.current = rec;
         rec.start();
         setIsListening(true);
@@ -370,6 +383,7 @@ export function TrainArena({
       setInputVal("");
       setPeekVisual(false);
       setLiveTranscript("");
+      setAudioError(null);
       setProblemElapsedMs(0);
       problemStartRef.current = performance.now();
       speechEndRef.current = null;
@@ -386,6 +400,7 @@ export function TrainArena({
           voiceName: settings.voiceName,
           cloudTtsEnabled: settings.cloudTtsEnabled,
           onStart: () => {
+            setAudioError(null);
             isSpeakingRef.current = true;
             setIsSpeaking(true);
           },
@@ -413,6 +428,9 @@ export function TrainArena({
               );
             }
           },
+          onError: (msg) => {
+            setAudioError(msg);
+          },
         });
       }
 
@@ -435,6 +453,8 @@ export function TrainArena({
   const replayAudio = useCallback(() => {
     const prob = currentProblemRef.current;
     if (!prob || phaseRef.current !== "running") return;
+    unlockForVoice();
+    setAudioError(null);
     cancelSpeakRef.current?.();
     isSpeakingRef.current = true;
     setIsSpeaking(true);
@@ -445,6 +465,11 @@ export function TrainArena({
       rate: config.speechRate,
       voiceName: settings.voiceName,
       cloudTtsEnabled: settings.cloudTtsEnabled,
+      onStart: () => {
+        setAudioError(null);
+        isSpeakingRef.current = true;
+        setIsSpeaking(true);
+      },
       onEnd: () => {
         isSpeakingRef.current = false;
         setIsSpeaking(false);
@@ -471,6 +496,9 @@ export function TrainArena({
           );
         }
       },
+      onError: (msg) => {
+        setAudioError(msg);
+      },
     });
     focusIfHardwareKeyboard();
   }, [
@@ -482,6 +510,7 @@ export function TrainArena({
     settings.voiceName,
     startHandsFreeMic,
     stopRecognition,
+    unlockForVoice,
   ]);
 
   useEffect(() => {
@@ -492,6 +521,10 @@ export function TrainArena({
     (status: AttemptStatus, userAnswer: number | null, rawInput: string) => {
       const prob = currentProblemRef.current;
       if (!prob || phaseRef.current !== "running") return;
+
+      if (config.mode !== "visual") {
+        unlockForVoice();
+      }
 
       const now = performance.now();
       const reactionMs = Math.max(60, Math.round(now - problemStartRef.current));
@@ -556,16 +589,54 @@ export function TrainArena({
 
       dispatchProblem(`${prob.op}:${prob.a}:${prob.b}`);
     },
-    [config, dispatchProblem, finishSession, settings.soundEnabled],
+    [config, dispatchProblem, finishSession, settings.soundEnabled, unlockForVoice],
   );
 
   useEffect(() => {
     submitAttemptRef.current = submitAttempt;
   }, [submitAttempt]);
 
+  const handleTestVoice = useCallback(() => {
+    cancelTestVoiceRef.current?.();
+    cancelTestVoiceRef.current = null;
+    unlockForVoice();
+    setAudioError(null);
+    setTestingVoice(true);
+    cancelTestVoiceRef.current = speakMathPrompt({
+      text: "56 times 23",
+      rate: config.speechRate,
+      voiceName: settings.voiceName,
+      cloudTtsEnabled: settings.cloudTtsEnabled,
+      onStart: () => {
+        setAudioError(null);
+        setTestingVoice(true);
+      },
+      onEnd: () => {
+        setTestingVoice(false);
+        cancelTestVoiceRef.current = null;
+      },
+      onError: (msg) => {
+        setAudioError(msg);
+        setTestingVoice(false);
+      },
+    });
+  }, [
+    config.speechRate,
+    settings.cloudTtsEnabled,
+    settings.voiceName,
+    unlockForVoice,
+  ]);
+
   const startSession = useCallback(() => {
     if (config.operations.length === 0) return;
-    unlockAudioAndSpeechOnGesture();
+    cancelTestVoiceRef.current?.();
+    cancelTestVoiceRef.current = null;
+    setTestingVoice(false);
+    if (config.mode !== "visual") {
+      unlockForVoice();
+    } else {
+      unlockAudioAndSpeechOnGesture();
+    }
     setAttempts([]);
     attemptsRef.current = [];
     setStreak(0);
@@ -574,6 +645,7 @@ export function TrainArena({
     setSavedAttempts([]);
     setSavingError(null);
     setMicError(null);
+    setAudioError(null);
     setElapsedMs(0);
     setProblemElapsedMs(0);
 
@@ -582,7 +654,7 @@ export function TrainArena({
     setPhase("running");
     announce("Drill started.");
     dispatchProblem();
-  }, [announce, config.operations.length, dispatchProblem]);
+  }, [announce, config.mode, config.operations.length, dispatchProblem, unlockForVoice]);
 
   useEffect(() => {
     if (phase !== "running") return;
@@ -610,6 +682,7 @@ export function TrainArena({
     return () => {
       stopSpeaking();
       cancelSpeakRef.current?.();
+      cancelTestVoiceRef.current?.();
       stopRecognition();
     };
   }, [stopRecognition]);
@@ -851,6 +924,7 @@ export function TrainArena({
                   automatically.
                 </p>
               )}
+              {audioError && <p className="hint">{audioError}</p>}
               {micError && <p className="hint">{micError}</p>}
               {liveTranscript && (
                 <p className="hint mono" aria-live="polite">
@@ -1376,6 +1450,29 @@ export function TrainArena({
                   />
                   Blind Audio Mode (hide visual equation until Peek)
                 </label>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.55rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleTestVoice}
+                  >
+                    <Volume2 size={14} aria-hidden="true" />{" "}
+                    {testingVoice ? "Playing sample…" : "Test Voice"}
+                  </button>
+                  <span className="hint">
+                    {settings.cloudTtsEnabled
+                      ? "Uses Google Cloud Neural voice (works even with iPhone Silent switch off)."
+                      : "Tap Test Voice to unlock iPhone audio before starting."}
+                  </span>
+                </div>
+                {audioError && <p className="hint">{audioError}</p>}
                 {config.mode === "voice_handsfree" && !speechRecSupported && (
                   <p className="hint">
                     Note: SpeechRecognition is unavailable on this browser;

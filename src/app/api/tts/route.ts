@@ -28,5 +28,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     available: true,
     mediaUrl: `/api/media?path=${encodeURIComponent(synthesized.mediaPath)}`,
+    audioBase64: synthesized.buffer.toString("base64"),
+    contentType: synthesized.contentType,
   });
 }

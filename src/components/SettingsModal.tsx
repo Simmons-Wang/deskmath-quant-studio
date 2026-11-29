@@ -269,7 +269,7 @@ function SettingsFormBody({
               checked={cloudTtsEnabled}
               onChange={(e) => setCloudTtsEnabled(e.target.checked)}
             />
-            Prefer Google Cloud Neural TTS (auto-falls back to Web Speech)
+            Prefer Google Cloud Neural TTS (recommended for iPhone; auto-falls back to Web Speech)
           </label>
         </div>
       </div>
