@@ -99,7 +99,7 @@ export function TrainArena({
   const [phase, setPhase] = useState<DrillPhase>("setup");
   const [rangeModalOpen, setRangeModalOpen] = useState(false);
   const [perQuestionTimeoutSec, setPerQuestionTimeoutSec] = useState<number>(0);
-  const [showKeypad, setShowKeypad] = useState(false);
+  const [showKeypad, setShowKeypad] = useState(true);
   const [isCoarsePointer, setIsCoarsePointer] = useState(false);
 
   const [currentProblem, setCurrentProblem] = useState<MathProblem | null>(null);
@@ -127,7 +127,6 @@ export function TrainArena({
   const [isSaving, setIsSaving] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
-  const showKeypadRef = useRef(false);
   const isCoarsePointerRef = useRef(false);
   const problemStartRef = useRef<number>(0);
   const speechEndRef = useRef<number | null>(null);
@@ -145,10 +144,6 @@ export function TrainArena({
     currentProblemRef.current = currentProblem;
     attemptsRef.current = attempts;
   }, [attempts, currentProblem, phase]);
-
-  useEffect(() => {
-    showKeypadRef.current = showKeypad;
-  }, [showKeypad]);
 
   useEffect(() => {
     if (
@@ -173,7 +168,7 @@ export function TrainArena({
   }, [onActiveChange, phase]);
 
   const focusIfHardwareKeyboard = useCallback(() => {
-    if (showKeypadRef.current || isCoarsePointerRef.current) {
+    if (isCoarsePointerRef.current) {
       return;
     }
     inputRef.current?.focus();
@@ -1019,10 +1014,11 @@ export function TrainArena({
               aria-expanded={showKeypad}
               onClick={() => {
                 const next = !showKeypad;
-                showKeypadRef.current = next;
                 setShowKeypad(next);
-                if (next) {
+                if (next && isCoarsePointer) {
                   inputRef.current?.blur();
+                } else if (!isCoarsePointer) {
+                  inputRef.current?.focus();
                 }
               }}
             >

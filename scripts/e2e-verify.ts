@@ -186,8 +186,7 @@ async function main() {
       );
       assert.equal(await iphonePage.locator(".hud-metric").count(), 0);
 
-      // Toggle Touch Keypad -> must suppress system keyboard (inputMode="none", readOnly, blurred)
-      await iphonePage.getByRole("button", { name: "Touch Keypad" }).tap();
+      // Touch Keypad is enabled by default -> must suppress system keyboard (inputMode="none", readOnly, blurred)
       await iphonePage.locator(".keypad-grid").waitFor();
       const keypadInputState = await iphonePage
         .locator("#drill-answer-input")

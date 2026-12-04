@@ -536,6 +536,20 @@ textarea {
     padding-block-start: 0.55rem;
     padding-block-end: max(1rem, env(safe-area-inset-bottom, 0px));
   }
+
+  .app-frame.is-drilling .problem-card {
+    gap: 0.6rem;
+    padding: 0.75rem;
+  }
+
+  .app-frame.is-drilling .equation-display {
+    min-block-size: clamp(3.2rem, 9.5dvh, 5.5rem);
+  }
+
+  .app-frame.is-drilling .voice-stage-box {
+    padding: 0.55rem 0.85rem;
+    gap: 0.35rem;
+  }
 }
 
 /* PC Layout (>= 860px) */
@@ -1175,22 +1189,35 @@ fieldset.control-group > legend {
 
 .keypad-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(60px, 84px));
-  gap: 0.45rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  inline-size: 100%;
+  max-inline-size: 420px;
 }
 
 .keypad-btn {
-  min-block-size: 46px;
-  border-radius: var(--radius-sm);
+  min-inline-size: 0;
+  min-block-size: clamp(58px, 8dvh, 72px);
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-subtle);
+  box-shadow: var(--shadow-sm);
   font-family: var(--font-mono, monospace);
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.45rem, 1.25rem + 0.8vw, 1.75rem);
+  font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 100ms ease, scale 80ms ease;
+}
+
+.keypad-btn:active:not(:disabled) {
+  scale: 0.96;
+  background: var(--bg-hover);
 }
 
 @media (hover: hover) {
