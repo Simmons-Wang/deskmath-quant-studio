@@ -189,6 +189,7 @@ function SettingsFormBody({
             className="input mono"
             type="text"
             inputMode="numeric"
+            autoFocus
             required
             pattern="^(?:[89][0-9]{2}|[1-9][0-9]{3}|1[0-4][0-9]{3}|15000)$"
             aria-describedby="set-target-hint"
@@ -239,6 +240,7 @@ function SettingsFormBody({
 
         <div className="stack-lg" style={{ gap: "0.45rem", alignSelf: "end" }}>
           <label
+            htmlFor="set-sound-enabled"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -248,6 +250,7 @@ function SettingsFormBody({
             }}
           >
             <input
+              id="set-sound-enabled"
               type="checkbox"
               checked={soundEnabled}
               onChange={(e) => setSoundEnabled(e.target.checked)}
@@ -256,6 +259,7 @@ function SettingsFormBody({
           </label>
 
           <label
+            htmlFor="set-cloud-tts-enabled"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -265,6 +269,7 @@ function SettingsFormBody({
             }}
           >
             <input
+              id="set-cloud-tts-enabled"
               type="checkbox"
               checked={cloudTtsEnabled}
               onChange={(e) => setCloudTtsEnabled(e.target.checked)}
@@ -437,9 +442,22 @@ function SettingsFormBody({
           </button>
         ) : (
           <div className="badge-row">
+            <span id="reset-confirm-desc" className="hint">
+              Permanently delete all sessions, attempts, and coach history?
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              autoFocus
+              aria-describedby="reset-confirm-desc"
+              onClick={() => setConfirmReset(false)}
+            >
+              Cancel
+            </button>
             <button
               type="button"
               className="btn btn-sm btn-danger"
+              aria-describedby="reset-confirm-desc"
               onClick={async () => {
                 await api.resetTrainingData();
                 setConfirmReset(false);
@@ -448,13 +466,6 @@ function SettingsFormBody({
               }}
             >
               Confirm Wipe All Data
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setConfirmReset(false)}
-            >
-              Cancel
             </button>
           </div>
         )}

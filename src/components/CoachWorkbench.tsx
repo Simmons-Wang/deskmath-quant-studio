@@ -9,6 +9,7 @@ import type {
   WeaknessProfile,
 } from "@/lib/math";
 import { api } from "@/lib/client/api";
+import { NativeDialog } from "./NativeDialog";
 import { RichText } from "./RichText";
 
 interface CoachWorkbenchProps {
@@ -33,7 +34,14 @@ export function CoachWorkbench({
   const [question, setQuestion] = useState("");
   const [askingCoach, setAskingCoach] = useState(false);
   const [coachError, setCoachError] = useState<string | null>(null);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [coachStatus, setCoachStatus] = useState("");
   const threadEndRef = useRef<HTMLDivElement>(null);
+
+  const announceCoach = useCallback((msg: string) => {
+    setCoachStatus("");
+    requestAnimationFrame(() => setCoachStatus(msg));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -63,6 +71,7 @@ export function CoachWorkbench({
         });
         setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
         setQuestion("");
+        announceCoach("Quant Coach replied.");
         requestAnimationFrame(() => {
           threadEndRef.current?.scrollIntoView({
             behavior: "smooth",
@@ -77,7 +86,7 @@ export function CoachWorkbench({
         setAskingCoach(false);
       }
     },
-    [askingCoach],
+    [announceCoach, askingCoach],
   );
 
   useEffect(() => {
@@ -94,6 +103,7 @@ export function CoachWorkbench({
         if (!active) return;
         setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
         onConsumePendingRequest();
+        announceCoach("Quant Coach replied.");
       } catch (err) {
         if (active) {
           setCoachError(
@@ -107,7 +117,7 @@ export function CoachWorkbench({
     return () => {
       active = false;
     };
-  }, [onConsumePendingRequest, pendingCoachRequest]);
+  }, [announceCoach, onConsumePendingRequest, pendingCoachRequest]);
 
   return (
     <div className="workbench-grid">
@@ -128,15 +138,16 @@ export function CoachWorkbench({
             <button
               type="button"
               className="icon-button"
-              onClick={async () => {
-                await api.clearCoachMessages();
-                setMessages([]);
-              }}
+              onClick={() => setClearConfirmOpen(true)}
               aria-label="Clear coach conversation"
             >
               <Trash2 size={16} aria-hidden="true" />
             </button>
           )}
+        </div>
+
+        <div role="status" aria-live="polite" className="visually-hidden">
+          {coachStatus}
         </div>
 
         <div className="chip-scroller scroller" aria-label="Quick diagnostic prompts">
@@ -158,7 +169,7 @@ export function CoachWorkbench({
           ))}
         </div>
 
-        <div className="coach-thread scroller" aria-live="polite">
+        <div className="coach-thread scroller">
           {messages.length === 0 ? (
             <p className="hint" style={{ paddingBlock: "1rem" }}>
               Ask about any missed problem (e.g. &ldquo;How do I solve 154+353
@@ -322,6 +333,50 @@ export function CoachWorkbench({
           )}
         </div>
       </aside>
+
+      <NativeDialog
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        titleId="clear-coach-title"
+        title="Clear coach conversation?"
+      >
+        <p id="clear-coach-desc" className="section-sub">
+          This permanently removes all coach messages from your workspace.
+        </p>
+        <div className="dialog-footer">
+          <button
+            type="button"
+            className="btn"
+            autoFocus
+            aria-describedby="clear-coach-desc"
+            onClick={() => setClearConfirmOpen(false)}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            aria-describedby="clear-coach-desc"
+            onClick={async () => {
+              try {
+                await api.clearCoachMessages();
+                setMessages([]);
+                setClearConfirmOpen(false);
+                announceCoach("Coach conversation cleared.");
+              } catch (err) {
+                setCoachError(
+                  err instanceof Error
+                    ? err.message
+                    : "Could not clear coach conversation",
+                );
+                setClearConfirmOpen(false);
+              }
+            }}
+          >
+            Clear Conversation
+          </button>
+        </div>
+      </NativeDialog>
     </div>
   );
 }

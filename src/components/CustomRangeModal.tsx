@@ -115,7 +115,7 @@ function CustomRangeForm({
   };
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} noValidate={false} className="stack-lg">
+    <form ref={formRef} onSubmit={handleSubmit} className="stack-lg">
       <div className="dialog-review-grid">
         <div className="panel-subtle stack-lg" style={{ gap: "0.7rem" }}>
           <strong style={{ fontSize: "0.9rem" }}>Drill Format &amp; Length</strong>
@@ -124,6 +124,7 @@ function CustomRangeForm({
             <select
               id="rng-format"
               className="select"
+              autoFocus
               value={format}
               onChange={(e) => setFormat(e.target.value as DrillConfig["format"])}
             >
@@ -201,6 +202,7 @@ function CustomRangeForm({
                 onChange={(e) => setAddMinA(e.target.value)}
               />
               <div id="add-min-a-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
                 <span>Error: Positive integer required.</span>
               </div>
             </div>
@@ -218,6 +220,7 @@ function CustomRangeForm({
                 onChange={(e) => setAddMaxA(e.target.value)}
               />
               <div id="add-max-a-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
                 <span>Error: Positive integer required.</span>
               </div>
             </div>
@@ -230,9 +233,14 @@ function CustomRangeForm({
                 inputMode="numeric"
                 required
                 pattern="^[1-9][0-9]{0,4}$"
+                data-error="add-min-b-err"
                 value={addMinB}
                 onChange={(e) => setAddMinB(e.target.value)}
               />
+              <div id="add-min-b-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Positive integer required.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="add-max-b">Right Max</label>
@@ -243,9 +251,14 @@ function CustomRangeForm({
                 inputMode="numeric"
                 required
                 pattern="^[1-9][0-9]{0,4}$"
+                data-error="add-max-b-err"
                 value={addMaxB}
                 onChange={(e) => setAddMaxB(e.target.value)}
               />
+              <div id="add-max-b-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Positive integer required.</span>
+              </div>
             </div>
           </div>
         </div>
@@ -261,10 +274,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="mul-min-a-err"
                 value={mulMinA}
                 onChange={(e) => setMulMinA(e.target.value)}
               />
+              <div id="mul-min-a-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="mul-max-a">Factor A Max</label>
@@ -274,10 +292,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="mul-max-a-err"
                 value={mulMaxA}
                 onChange={(e) => setMulMaxA(e.target.value)}
               />
+              <div id="mul-max-a-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="mul-min-b">Factor B Min</label>
@@ -287,10 +310,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="mul-min-b-err"
                 value={mulMinB}
                 onChange={(e) => setMulMinB(e.target.value)}
               />
+              <div id="mul-min-b-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="mul-max-b">Factor B Max</label>
@@ -300,10 +328,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="mul-max-b-err"
                 value={mulMaxB}
                 onChange={(e) => setMulMaxB(e.target.value)}
               />
+              <div id="mul-max-b-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
           </div>
         </div>
@@ -319,10 +352,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="div-min-d-err"
                 value={divMinD}
                 onChange={(e) => setDivMinD(e.target.value)}
               />
+              <div id="div-min-d-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="div-max-d">Divisor Max</label>
@@ -332,10 +370,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="div-max-d-err"
                 value={divMaxD}
                 onChange={(e) => setDivMaxD(e.target.value)}
               />
+              <div id="div-max-d-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="div-min-q">Quotient Min</label>
@@ -345,10 +388,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="div-min-q-err"
                 value={divMinQ}
                 onChange={(e) => setDivMinQ(e.target.value)}
               />
+              <div id="div-min-q-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
             <div className="field">
               <label htmlFor="div-max-q">Quotient Max</label>
@@ -358,10 +406,15 @@ function CustomRangeForm({
                 type="text"
                 inputMode="numeric"
                 required
-                pattern="^[2-9]|[1-9][0-9]{1,3}$"
+                pattern="^(?:[2-9]|[1-9][0-9]{1,3})$"
+                data-error="div-max-q-err"
                 value={divMaxQ}
                 onChange={(e) => setDivMaxQ(e.target.value)}
               />
+              <div id="div-max-q-err" className="field-error-msg">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>Error: Enter an integer from 2 to 9999.</span>
+              </div>
             </div>
           </div>
         </div>

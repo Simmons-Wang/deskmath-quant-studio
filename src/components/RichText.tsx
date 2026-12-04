@@ -35,18 +35,21 @@ export function RichText({ text }: { text: string }) {
   const lines = text.split("\n");
   const blocks: React.ReactNode[] = [];
   let listItems: string[] = [];
+  let listType: "ul" | "ol" | null = null;
   let keyCounter = 0;
 
   const flushList = () => {
-    if (listItems.length === 0) return;
+    if (listItems.length === 0 || !listType) return;
+    const Tag = listType;
     blocks.push(
-      <ul key={`list-${keyCounter++}`}>
+      <Tag key={`list-${keyCounter++}`}>
         {listItems.map((item, idx) => (
           <li key={idx}>{renderInline(item)}</li>
         ))}
-      </ul>,
+      </Tag>,
     );
     listItems = [];
+    listType = null;
   };
 
   for (const rawLine of lines) {
@@ -55,7 +58,14 @@ export function RichText({ text }: { text: string }) {
       flushList();
       continue;
     }
-    if (line.startsWith("- ") || line.startsWith("* ") || /^\d+\.\s/.test(line)) {
+    const isUnordered = line.startsWith("- ") || line.startsWith("* ");
+    const isOrdered = /^\d+\.\s/.test(line);
+    if (isUnordered || isOrdered) {
+      const nextType: "ul" | "ol" = isOrdered ? "ol" : "ul";
+      if (listType && listType !== nextType) {
+        flushList();
+      }
+      listType = nextType;
       const stripped = line.replace(/^([-*]|\d+\.)\s+/, "");
       listItems.push(stripped);
       continue;

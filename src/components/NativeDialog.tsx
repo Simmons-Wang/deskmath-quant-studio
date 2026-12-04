@@ -154,9 +154,9 @@ export function NativeDialog({
     >
       <div className="dialog-surface scroller">
         <div className="dialog-header">
-          <h2 id={titleId} className="section-title">
+          <h1 id={titleId} className="section-title">
             {title}
-          </h2>
+          </h1>
           <button
             type="button"
             className="icon-button"

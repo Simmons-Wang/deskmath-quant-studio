@@ -285,6 +285,9 @@ export function DeskMathStudio() {
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         announce("Installation was canceled.");
+      } else {
+        announce("Installation could not start.");
+        console.error(error);
       }
     } finally {
       setIsInstalling(false);

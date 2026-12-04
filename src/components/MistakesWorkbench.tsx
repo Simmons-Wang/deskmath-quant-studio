@@ -31,7 +31,12 @@ interface MistakesWorkbenchProps {
   onAttemptUpdated: () => void;
 }
 
-type SortKey = "createdAt" | "reactionMs" | "op" | "errorCategory";
+type SortKey = "createdAt" | "reactionMs" | "op" | "errorCategory" | "reviewed";
+
+const textCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
 
 export function MistakesWorkbench({
   sessionFilter,
@@ -55,6 +60,7 @@ export function MistakesWorkbench({
 
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingNote, setSavingNote] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [practiceProb, setPracticeProb] = useState<MathProblem | null>(null);
   const [practiceInput, setPracticeInput] = useState("");
   const [practiceFeedback, setPracticeFeedback] = useState<string | null>(null);
@@ -119,11 +125,17 @@ export function MistakesWorkbench({
     const factor = sortDir === "ascending" ? 1 : -1;
     return [...attempts].sort((a, b) => {
       if (sortKey === "reactionMs") return factor * (a.reactionMs - b.reactionMs);
-      if (sortKey === "op") return factor * a.op.localeCompare(b.op);
+      if (sortKey === "op") return factor * textCollator.compare(a.op, b.op);
       if (sortKey === "errorCategory") {
-        return factor * a.errorCategory.localeCompare(b.errorCategory);
+        return factor * textCollator.compare(a.errorCategory, b.errorCategory);
       }
-      return factor * a.createdAt.localeCompare(b.createdAt);
+      if (sortKey === "reviewed") {
+        const diff = Number(a.reviewed) - Number(b.reviewed);
+        return diff !== 0
+          ? factor * diff
+          : -textCollator.compare(a.createdAt, b.createdAt);
+      }
+      return factor * textCollator.compare(a.createdAt, b.createdAt);
     });
   }, [attempts, sortDir, sortKey]);
 
@@ -149,16 +161,32 @@ export function MistakesWorkbench({
     );
   }, [selectedAttempt]);
 
+  const selectAttempt = useCallback((id: string) => {
+    setSelectedId(id);
+    setPracticeProb(null);
+    setPracticeInput("");
+    setPracticeFeedback(null);
+    setActionError(null);
+  }, []);
+
   const toggleReviewed = async (att: AttemptRecord) => {
-    const res = await api.updateAttempt(att.id, { reviewed: !att.reviewed });
-    setAttempts((prev) => prev.map((x) => (x.id === att.id ? res.attempt : x)));
-    onAttemptUpdated();
+    setActionError(null);
+    try {
+      const res = await api.updateAttempt(att.id, { reviewed: !att.reviewed });
+      setAttempts((prev) => prev.map((x) => (x.id === att.id ? res.attempt : x)));
+      onAttemptUpdated();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not update review status",
+      );
+    }
   };
 
   const saveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAttempt) return;
     setSavingNote(true);
+    setActionError(null);
     try {
       const res = await api.updateAttempt(selectedAttempt.id, {
         note: noteDraft.trim() || null,
@@ -168,6 +196,10 @@ export function MistakesWorkbench({
         prev.map((x) => (x.id === selectedAttempt.id ? res.attempt : x)),
       );
       onAttemptUpdated();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not save reflection note",
+      );
     } finally {
       setSavingNote(false);
     }
@@ -332,6 +364,7 @@ export function MistakesWorkbench({
                   <button
                     type="button"
                     className="sort-btn"
+                    {...({ "aria-description": "Sortable" } as Record<string, string>)}
                     onClick={() => handleSort("op", "Problem")}
                   >
                     Problem
@@ -352,6 +385,7 @@ export function MistakesWorkbench({
                   <button
                     type="button"
                     className="sort-btn"
+                    {...({ "aria-description": "Sortable" } as Record<string, string>)}
                     onClick={() => handleSort("reactionMs", "Speed")}
                   >
                     Speed
@@ -370,6 +404,7 @@ export function MistakesWorkbench({
                   <button
                     type="button"
                     className="sort-btn"
+                    {...({ "aria-description": "Sortable" } as Record<string, string>)}
                     onClick={() => handleSort("errorCategory", "Diagnosis")}
                   >
                     Diagnosis
@@ -383,15 +418,16 @@ export function MistakesWorkbench({
                 </th>
                 <th
                   scope="col"
-                  aria-sort={sortKey === "createdAt" ? sortDir : undefined}
+                  aria-sort={sortKey === "reviewed" ? sortDir : undefined}
                 >
                   <button
                     type="button"
                     className="sort-btn"
-                    onClick={() => handleSort("createdAt", "Logged Time")}
+                    {...({ "aria-description": "Sortable" } as Record<string, string>)}
+                    onClick={() => handleSort("reviewed", "Reviewed")}
                   >
                     Reviewed
-                    {sortKey === "createdAt" &&
+                    {sortKey === "reviewed" &&
                       (sortDir === "ascending" ? (
                         <ArrowUp size={14} aria-hidden="true" />
                       ) : (
@@ -429,15 +465,20 @@ export function MistakesWorkbench({
                     <tr
                       key={att.id}
                       className={isSelected ? "is-selected" : ""}
-                      onClick={() => {
-                        setSelectedId(att.id);
-                        setPracticeProb(null);
-                        setPracticeInput("");
-                        setPracticeFeedback(null);
-                      }}
+                      onClick={() => selectAttempt(att.id)}
                     >
-                      <td className="mono" style={{ fontWeight: 600 }}>
-                        {formatProblemDisplay(att.op, att.a, att.b)}
+                      <td>
+                        <button
+                          type="button"
+                          className="table-row-btn mono"
+                          aria-pressed={isSelected}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectAttempt(att.id);
+                          }}
+                        >
+                          {formatProblemDisplay(att.op, att.a, att.b)}
+                        </button>
                       </td>
                       <td className="mono">
                         {att.status === "wrong"
@@ -550,6 +591,13 @@ export function MistakesWorkbench({
                 <MessageSquare size={14} aria-hidden="true" /> Ask Coach
               </button>
             </div>
+
+            {actionError && (
+              <div className="feedback-banner feedback-err" role="alert">
+                <XCircle size={15} aria-hidden="true" />
+                <span>{actionError}</span>
+              </div>
+            )}
 
             <div className="panel-subtle stack-lg" style={{ gap: "0.45rem" }}>
               <strong style={{ fontSize: "0.9rem" }}>

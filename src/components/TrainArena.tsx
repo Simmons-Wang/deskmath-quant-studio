@@ -789,7 +789,7 @@ export function TrainArena({
 
     return (
       <div className="stack-sm">
-        <div className="drill-status-line" aria-label="Drill progress and pace">
+        <div className="drill-status-line">
           <span>
             {config.format === "timed" ? "Left" : "Time"}{" "}
             <strong>{timeLabel}</strong> · {progressLabel}
@@ -930,11 +930,11 @@ export function TrainArena({
           )}
 
           {showVisualEquation || (!ttsSupported && !settings.cloudTtsEnabled) ? (
-            <div className="equation-display" aria-label={currentProblem.spokenText}>
+            <div className="equation-display">
               {currentProblem.displayText}
             </div>
           ) : (
-            <div className="equation-display" aria-label="Blind audio mode active">
+            <div className="equation-display">
               <span className="hint" style={{ fontSize: "1.05rem" }}>
                 Blind Audio Active — tap <strong>Peek</strong> or press{" "}
                 <strong>V</strong>
@@ -942,7 +942,11 @@ export function TrainArena({
             </div>
           )}
 
-          <form className="answer-form" onSubmit={handleFormSubmit}>
+          <form
+            id="drill-answer-form"
+            className="answer-form"
+            onSubmit={handleFormSubmit}
+          >
             {config.ranges.sub.allowNegative && (
               <button
                 type="button"
@@ -996,7 +1000,7 @@ export function TrainArena({
                 config.submissionMode === "enter" ? "Answer" : "Type answer"
               }
             />
-            {config.submissionMode === "enter" && (
+            {config.submissionMode === "enter" && !showKeypad && (
               <button
                 type="submit"
                 className="btn btn-primary"
@@ -1062,6 +1066,20 @@ export function TrainArena({
                   </button>
                 ),
               )}
+              {config.submissionMode === "enter" && (
+                <button
+                  type="submit"
+                  form="drill-answer-form"
+                  className="btn btn-primary keypad-submit-btn"
+                  onPointerDown={(e) => {
+                    if (showKeypad && isCoarsePointer) {
+                      e.preventDefault();
+                    }
+                  }}
+                >
+                  Submit
+                </button>
+              )}
             </div>
           )}
 
@@ -1083,7 +1101,7 @@ export function TrainArena({
             )}
             {feedback?.kind === "warn" && <Clock size={16} aria-hidden="true" />}
             {feedback?.kind === "err" && <XCircle size={16} aria-hidden="true" />}
-            <span>{feedback?.text ?? "Ready"}</span>
+            <span>{feedback?.text ?? ""}</span>
           </div>
         </section>
 
@@ -1426,6 +1444,7 @@ export function TrainArena({
                 }}
               >
                 <label
+                  htmlFor="voice-blind-mode"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
@@ -1435,6 +1454,7 @@ export function TrainArena({
                   }}
                 >
                   <input
+                    id="voice-blind-mode"
                     type="checkbox"
                     checked={config.blindVoiceMode}
                     onChange={(e) =>
@@ -1552,6 +1572,7 @@ export function TrainArena({
             </div>
             <div style={{ marginBlockStart: "0.65rem" }}>
               <label
+                htmlFor="sub-allow-negative"
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -1561,6 +1582,7 @@ export function TrainArena({
                 }}
               >
                 <input
+                  id="sub-allow-negative"
                   type="checkbox"
                   checked={config.ranges.sub.allowNegative}
                   onChange={(e) =>

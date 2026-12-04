@@ -31,7 +31,7 @@ export function AnalyticsWorkbench({
   const chartW = 560;
   const chartH = 160;
   const padX = 28;
-  const padY = 18;
+  const padY = 22;
 
   const points = chronoSessions.map((s, idx) => {
     const x =
@@ -281,9 +281,9 @@ export function AnalyticsWorkbench({
                   <circle cx={pt.x} cy={pt.y} r="4.5" fill="var(--accent)" />
                   <text
                     x={pt.x}
-                    y={pt.y - 9}
+                    y={pt.y - 10}
                     textAnchor="middle"
-                    fontSize="10"
+                    fontSize="12"
                     fill="var(--text-secondary)"
                     fontFamily="var(--font-mono)"
                   >
@@ -312,9 +312,21 @@ export function AnalyticsWorkbench({
           tabIndex={0}
           role="region"
           aria-labelledby="sessions-caption"
-          className="table-wrapper scroller"
+          className="table-wrapper responsive-mistakes-table scroller"
         >
-          <table className="data-table">
+          <table
+            className="data-table"
+            style={
+              {
+                "--label-1": '"Date"',
+                "--label-2": '"Mode & Preset"',
+                "--label-3": '"Score"',
+                "--label-4": '"Throughput"',
+                "--label-5": '"Mean / P90"',
+                "--label-6": '"Action"',
+              } as React.CSSProperties
+            }
+          >
             <caption id="sessions-caption">
               Logged Sessions ({overview.recentSessions.length})
             </caption>
