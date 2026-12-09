@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  ChartCandlestick,
   Download,
   ListChecks,
   LogIn,
@@ -30,13 +31,19 @@ import {
   signOut,
   type User,
 } from "@/lib/client/firebaseAuth";
+import {
+  createEmptyGameStatsSummary,
+  type GameStatsSummary,
+} from "@/lib/games/types";
 import { AnalyticsWorkbench } from "./AnalyticsWorkbench";
 import { CoachWorkbench } from "./CoachWorkbench";
+import { GamesHub } from "./games/GamesHub";
 import { MistakesWorkbench } from "./MistakesWorkbench";
+import { NativeDialog } from "./NativeDialog";
 import { SettingsModal, type ThemePreference } from "./SettingsModal";
 import { TrainArena } from "./TrainArena";
 
-type NavViewId = "train" | "mistakes" | "coach" | "analytics";
+type NavViewId = "train" | "games" | "mistakes" | "coach" | "analytics";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -110,6 +117,11 @@ export function DeskMathStudio() {
     question: string;
   } | null>(null);
   const [isDrillRunning, setIsDrillRunning] = useState(false);
+  const [isGameRunning, setIsGameRunning] = useState(false);
+  const [pendingNavView, setPendingNavView] = useState<NavViewId | null>(null);
+  const [gameStats, setGameStats] = useState<GameStatsSummary>(
+    createEmptyGameStatsSummary,
+  );
   const [liveMessage, setLiveMessage] = useState("");
 
   const announce = useCallback((msg: string) => {
@@ -166,6 +178,7 @@ export function DeskMathStudio() {
   useEffect(() => {
     const titles: Record<NavViewId, string> = {
       train: "Train | DeskMath Quant Studio",
+      games: "Trading Games | DeskMath Quant Studio",
       mistakes: "Mistakes Review | DeskMath Quant Studio",
       coach: "Gemini Quant Coach | DeskMath Quant Studio",
       analytics: "Speed Analytics | DeskMath Quant Studio",
@@ -175,14 +188,16 @@ export function DeskMathStudio() {
 
   const refreshTelemetry = useCallback(async () => {
     try {
-      const [ov, wk, st] = await Promise.all([
+      const [ov, wk, st, gs] = await Promise.all([
         api.getOverview(),
         api.getWeaknessProfile(),
         api.getSettings(),
+        api.getGameSessions({ limit: 20 }),
       ]);
       setOverview(ov);
       setWeakness(wk);
       setSettings(st);
+      setGameStats(gs.summary);
       setConfig((prev) => ({
         ...prev,
         targetMs: st.targetMs,
@@ -294,6 +309,17 @@ export function DeskMathStudio() {
     }
   };
 
+  const requestViewChange = useCallback(
+    (next: NavViewId) => {
+      if (next !== activeView && activeView === "games" && isGameRunning) {
+        setPendingNavView(next);
+        return;
+      }
+      setActiveView(next);
+    },
+    [activeView, isGameRunning],
+  );
+
   const handleLaunchRecommendedDrill = (drill: RecommendedDrill) => {
     const base = structuredClone(DRILL_PRESETS.weakness_drill.config);
     setConfig((prev) => ({
@@ -306,7 +332,7 @@ export function DeskMathStudio() {
       blindVoiceMode: prev.blindVoiceMode,
       speechRate: settings.speechRate,
     }));
-    setActiveView("train");
+    requestViewChange("train");
     announce(`Loaded recommended drill: ${drill.label}`);
   };
 
@@ -366,7 +392,8 @@ export function DeskMathStudio() {
   return (
     <div
       className={
-        isDrillRunning && activeView === "train"
+        (isDrillRunning && activeView === "train") ||
+        (isGameRunning && activeView === "games")
           ? "app-frame is-drilling"
           : "app-frame"
       }
@@ -388,7 +415,7 @@ export function DeskMathStudio() {
             <div>
               <h1 className="brand-title">DeskMath Quant Studio</h1>
               <p className="brand-sub">
-                Mixed Integer Speed · Voice &amp; Gemini Coach
+                Mental Math · Trading Games &amp; Coach
               </p>
             </div>
           </div>
@@ -428,13 +455,13 @@ export function DeskMathStudio() {
         </div>
       </header>
 
-      {/* Single semantic <nav className="app-nav"> — bottom 4-col bar on iPhone, sticky 232px rail on PC */}
+      {/* Single semantic <nav className="app-nav"> — bottom 5-col bar on iPhone, sticky 232px rail on PC */}
       <nav className="app-nav" aria-label="Primary">
         <button
           type="button"
           className="nav-item"
           aria-current={activeView === "train" ? "page" : undefined}
-          onClick={() => setActiveView("train")}
+          onClick={() => requestViewChange("train")}
         >
           <Zap size={18} aria-hidden="true" />
           <span>Train</span>
@@ -443,8 +470,18 @@ export function DeskMathStudio() {
         <button
           type="button"
           className="nav-item"
+          aria-current={activeView === "games" ? "page" : undefined}
+          onClick={() => requestViewChange("games")}
+        >
+          <ChartCandlestick size={18} aria-hidden="true" />
+          <span>Games</span>
+        </button>
+
+        <button
+          type="button"
+          className="nav-item"
           aria-current={activeView === "mistakes" ? "page" : undefined}
-          onClick={() => setActiveView("mistakes")}
+          onClick={() => requestViewChange("mistakes")}
         >
           <ListChecks size={18} aria-hidden="true" />
           <span>Mistakes</span>
@@ -462,7 +499,7 @@ export function DeskMathStudio() {
           type="button"
           className="nav-item"
           aria-current={activeView === "coach" ? "page" : undefined}
-          onClick={() => setActiveView("coach")}
+          onClick={() => requestViewChange("coach")}
         >
           <MessageSquare size={18} aria-hidden="true" />
           <span>Coach</span>
@@ -472,7 +509,7 @@ export function DeskMathStudio() {
           type="button"
           className="nav-item"
           aria-current={activeView === "analytics" ? "page" : undefined}
-          onClick={() => setActiveView("analytics")}
+          onClick={() => requestViewChange("analytics")}
         >
           <BarChart3 size={18} aria-hidden="true" />
           <span>Analytics</span>
@@ -519,6 +556,15 @@ export function DeskMathStudio() {
           />
         )}
 
+        {activeView === "games" && (
+          <GamesHub
+            gameStats={gameStats}
+            onStatsRefreshed={setGameStats}
+            onActiveChange={setIsGameRunning}
+            announce={announce}
+          />
+        )}
+
         {activeView === "mistakes" && (
           <MistakesWorkbench
             sessionFilter={sessionFilter}
@@ -549,6 +595,7 @@ export function DeskMathStudio() {
         {activeView === "analytics" && (
           <AnalyticsWorkbench
             overview={overview}
+            gameStats={gameStats}
             onInspectSession={(sid) => {
               setSessionFilter(sid);
               setActiveView("mistakes");
@@ -556,6 +603,41 @@ export function DeskMathStudio() {
           />
         )}
       </main>
+
+      <NativeDialog
+        open={pendingNavView !== null}
+        onClose={() => setPendingNavView(null)}
+        titleId="leave-active-game-title"
+        title="Leave active game?"
+        closedBy="closerequest"
+      >
+        <p>
+          Your active trading game round is still in progress. Leaving now will
+          end the round without saving it.
+        </p>
+        <div className="dialog-footer">
+          <button
+            type="button"
+            className="btn"
+            autoFocus
+            onClick={() => setPendingNavView(null)}
+          >
+            Keep Playing
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => {
+              const target = pendingNavView;
+              setPendingNavView(null);
+              setIsGameRunning(false);
+              if (target) setActiveView(target);
+            }}
+          >
+            Leave Game
+          </button>
+        </div>
+      </NativeDialog>
 
       <SettingsModal
         open={settingsOpen}

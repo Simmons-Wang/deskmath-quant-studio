@@ -10,6 +10,12 @@ import type {
   SessionRecord,
   WeaknessProfile,
 } from "@/lib/math";
+import type {
+  GameId,
+  GameSessionRecord,
+  GameStatsSummary,
+  SaveGameSessionInput,
+} from "@/lib/games/types";
 
 let idTokenGetter: (() => Promise<string | null>) | null = null;
 
@@ -129,4 +135,22 @@ export const api = {
     }),
   resetTrainingData: () =>
     requestJson<{ ok: boolean }>("/api/data", { method: "DELETE" }),
+  getGameSessions: (params?: { gameId?: GameId; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.gameId) q.set("gameId", params.gameId);
+    if (params?.limit !== undefined) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return requestJson<{
+      summary: GameStatsSummary;
+      sessions: GameSessionRecord[];
+    }>(`/api/games/sessions${qs ? `?${qs}` : ""}`);
+  },
+  saveGameSession: (payload: SaveGameSessionInput) =>
+    requestJson<{ session: GameSessionRecord; summary: GameStatsSummary }>(
+      "/api/games/sessions",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
 };

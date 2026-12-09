@@ -7,14 +7,22 @@ import {
   OP_SYMBOL,
   type OverviewStats,
 } from "@/lib/math";
+import {
+  GAME_IDS,
+  GAME_META,
+  type GameStatsSummary,
+} from "@/lib/games/types";
+import { fmtGameValue, ordinal, pnlToneClass } from "./games/format";
 
 interface AnalyticsWorkbenchProps {
   overview: OverviewStats | null;
+  gameStats: GameStatsSummary | null;
   onInspectSession: (sessionId: string) => void;
 }
 
 export function AnalyticsWorkbench({
   overview,
+  gameStats,
   onInspectSession,
 }: AnalyticsWorkbenchProps) {
   if (!overview) {
@@ -394,6 +402,133 @@ export function AnalyticsWorkbench({
           </table>
         </div>
       </section>
+
+      {gameStats && (
+        <section className="panel stack-lg" aria-labelledby="games-analytics-heading">
+          <div>
+            <h2 id="games-analytics-heading" className="section-title">
+              Trading Games Performance
+            </h2>
+            <p className="section-sub">
+              Aggregated session telemetry across ETF Arbitrage, Two-Way Market,
+              and Trading Game ({gameStats.totalSessions} total sessions).
+            </p>
+          </div>
+
+          <div className="auto-card-grid">
+            {GAME_IDS.map((id) => {
+              const stat = gameStats.byGame[id];
+              const meta = GAME_META[id];
+              return (
+                <div key={id} className="panel-subtle stack-lg" style={{ gap: "0.55rem" }}>
+                  <div className="game-top-bar">
+                    <strong>{meta.label}</strong>
+                    <span className="status-pill is-neutral mono">
+                      {stat.sessions} {stat.sessions === 1 ? "session" : "sessions"}
+                    </span>
+                  </div>
+                  <div className="game-analytics-kv mono">
+                    <span>Best:</span>
+                    <strong className={`pnl-text ${pnlToneClass(stat.bestPnl)}`}>
+                      {fmtGameValue(stat.bestPnl, stat.unit, { sign: true })}
+                    </strong>
+                    <span>Latest:</span>
+                    <strong className={`pnl-text ${pnlToneClass(stat.latestPnl)}`}>
+                      {fmtGameValue(stat.latestPnl, stat.unit, { sign: true })}
+                    </strong>
+                    <span>Average:</span>
+                    <strong className={`pnl-text ${pnlToneClass(stat.avgPnl)}`}>
+                      {fmtGameValue(stat.avgPnl, stat.unit, { sign: true })}
+                    </strong>
+                    {(id === "etf_arbitrage" || id === "trading_game") && (
+                      <>
+                        <span>1st-Place Wins:</span>
+                        <strong>{stat.winCount}</strong>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby="game-sessions-caption"
+            className="table-wrapper responsive-mistakes-table scroller"
+          >
+            <table
+              className="data-table"
+              style={
+                {
+                  "--label-1": '"Date"',
+                  "--label-2": '"Game & Mode"',
+                  "--label-3": '"Difficulty"',
+                  "--label-4": '"Net P&L"',
+                  "--label-5": '"Place / Accuracy"',
+                } as React.CSSProperties
+              }
+            >
+              <caption id="game-sessions-caption">
+                Recent Game Sessions ({gameStats.recentSessions.length})
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Game &amp; Mode</th>
+                  <th scope="col">Difficulty</th>
+                  <th scope="col">Net P&amp;L</th>
+                  <th scope="col">Place / Accuracy</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gameStats.recentSessions.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      style={{
+                        textAlign: "center",
+                        padding: "1.25rem",
+                        color: "var(--text-muted)",
+                      }}
+                    >
+                      No trading game sessions recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  gameStats.recentSessions.map((gs) => (
+                    <tr key={gs.id}>
+                      <td>
+                        {new Date(gs.createdAt).toLocaleString([], {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </td>
+                      <td>
+                        <strong>{GAME_META[gs.gameId].label}</strong>
+                        <div className="hint">{gs.mode.replace(/[_:]/g, " ")}</div>
+                      </td>
+                      <td>{gs.difficulty}</td>
+                      <td className={`mono pnl-text ${pnlToneClass(gs.netPnl)}`}>
+                        <strong>
+                          {fmtGameValue(gs.netPnl, gs.unit, { sign: true })}
+                        </strong>
+                      </td>
+                      <td className="mono">
+                        {gs.place !== null ? ordinal(gs.place) : "—"}
+                        {gs.accuracyPct !== null ? ` · ${gs.accuracyPct}%` : ""}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

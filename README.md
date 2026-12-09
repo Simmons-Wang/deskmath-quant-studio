@@ -14,8 +14,13 @@ Full-stack quantitative trading mental-math trainer built with **Next.js 16 (App
   - Filterable, sortable mistake & slow-solve workbench (`Carry / Place-Value Slip`, `Units-Digit Slip`, `Sign Inversion`, `Slow Process Speed`), step-by-step left-to-right mental trick decomposition, trader notes, and inline **Practice Similar** sibling drills.
   - Tiered **Google AI Gemini** coach (`GEMINI_PRIMARY_MODEL` for deep bottleneck diagnostics & drill plans; `GEMINI_LITE_MODEL` for fast mistake Q&A) with deterministic fallback (`ALLOW_LOCAL_AI_FALLBACK=true`).
 - **PC Chrome & iPhone Chrome Adaptive Shell**:
-  - Single semantic `<nav className="app-nav">` rendering as a fixed 4-column bottom tab bar on iPhone (`< 860px`) with safe-area insets and as a sticky `232px` left rail on PC (`>= 860px`).
+  - Single semantic `<nav className="app-nav">` rendering as a fixed 5-column bottom tab bar on iPhone (`< 860px`) with safe-area insets and as a sticky `232px` left rail on PC (`>= 860px`).
   - Installable iOS/Desktop PWA (`manifest.webmanifest`, `apple-touch-icon.png`).
+- **Trading Games Suite (`Games` view + dual-backend `gameSessions` persistence)**:
+  - **ETF Arbitrage**: Weighted basket NAV estimation, bid/ask mispricing, speed bonus race against 3 AI traders.
+  - **Two-Way Market**: Cards, coin flips, and dice in Market Taking and Market Making modes with EV reference and P&L/responsiveness checks.
+  - **Trading Game**: Rotational and Open Outcry market making on partially hidden hands against 3 bots with market events and self-reported P&L verification.
+  - Game session stats persist across both `LocalJsonStore` and `GcpFirestoreStore` (`/api/games/sessions`) and surface in **Analytics**.
 
 ---
 
@@ -54,7 +59,8 @@ npm install
 npm run dev          # Local dev with STORAGE_BACKEND=local (.local-data/)
 npm run typecheck    # tsc --noEmit
 npm run lint         # ESLint
-npm test             # Domain & storage unit tests (tsx scripts/test-domain.ts)
+npm test             # Domain, storage & 106 trading-game engine unit tests
+npm run test:games   # Trading-game engine unit tests only (tsx scripts/run-game-tests.ts)
 npm run build        # Next.js 16 standalone production build
 npm run e2e          # Dual-viewport Playwright E2E (iPhone 390x844 + PC 1280x800)
 ```

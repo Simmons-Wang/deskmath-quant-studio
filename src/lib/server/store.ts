@@ -24,6 +24,14 @@ import {
   type SessionRecord,
   type WeaknessProfile,
 } from "@/lib/math";
+import {
+  computeGameStatsSummary,
+  normalizeGameSession,
+  type GameId,
+  type GameSessionRecord,
+  type GameStatsSummary,
+  type SaveGameSessionInput,
+} from "@/lib/games/types";
 
 interface StoredSettingsRaw {
   targetMs: number;
@@ -41,6 +49,7 @@ interface LocalStoreFile {
   sessions: SessionRecord[];
   attempts: AttemptRecord[];
   coachMessages: CoachMessageRecord[];
+  gameSessions: GameSessionRecord[];
   settings: StoredSettingsRaw;
 }
 
@@ -99,12 +108,16 @@ export interface DeskMathStore {
     apiKey: string;
   }>;
   updateSettings(patch: SettingsPatch): Promise<PublicSettings>;
+  saveGameSession(input: SaveGameSessionInput): Promise<GameSessionRecord>;
+  getGameSessions(limit?: number, gameId?: GameId): Promise<GameSessionRecord[]>;
+  getGameStatsSummary(): Promise<GameStatsSummary>;
   exportAllData(): Promise<{
     exportedAt: string;
     settings: PublicSettings;
     overview: OverviewStats;
     sessions: SessionRecord[];
     attempts: AttemptRecord[];
+    gameSessions: GameSessionRecord[];
   }>;
   resetTrainingData(): Promise<void>;
   readMedia(relativePath: string): Promise<MediaPayload | null>;
@@ -591,6 +604,7 @@ export class LocalJsonStore implements DeskMathStore {
         sessions: parsed.sessions ?? [],
         attempts: parsed.attempts ?? [],
         coachMessages: parsed.coachMessages ?? [],
+        gameSessions: parsed.gameSessions ?? [],
         settings: { ...defaultRawSettings(), ...(parsed.settings ?? {}) },
       };
     } catch {
@@ -598,6 +612,7 @@ export class LocalJsonStore implements DeskMathStore {
         sessions: [],
         attempts: [],
         coachMessages: [],
+        gameSessions: [],
         settings: defaultRawSettings(),
       };
     }
@@ -734,6 +749,29 @@ export class LocalJsonStore implements DeskMathStore {
     });
   }
 
+  async saveGameSession(input: SaveGameSessionInput) {
+    return this.mutateState((state) => {
+      const record = normalizeGameSession(input, randomUUID());
+      state.gameSessions.unshift(record);
+      return record;
+    });
+  }
+
+  async getGameSessions(limit = 30, gameId?: GameId) {
+    const state = await this.readState();
+    const list = gameId
+      ? state.gameSessions.filter((s) => s.gameId === gameId)
+      : state.gameSessions;
+    return [...list]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  }
+
+  async getGameStatsSummary() {
+    const state = await this.readState();
+    return computeGameStatsSummary(state.gameSessions, 20);
+  }
+
   async exportAllData() {
     const state = await this.readState();
     const settings = toPublicSettings(state.settings, this.backend);
@@ -744,6 +782,7 @@ export class LocalJsonStore implements DeskMathStore {
       overview,
       sessions: state.sessions,
       attempts: state.attempts.slice(0, 500),
+      gameSessions: state.gameSessions,
     };
   }
 
@@ -752,6 +791,7 @@ export class LocalJsonStore implements DeskMathStore {
       state.sessions = [];
       state.attempts = [];
       state.coachMessages = [];
+      state.gameSessions = [];
     });
   }
 
@@ -965,24 +1005,57 @@ export class GcpFirestoreStore implements DeskMathStore {
     return toPublicSettings(next, this.backend);
   }
 
+  async saveGameSession(input: SaveGameSessionInput) {
+    const record = normalizeGameSession(input, randomUUID());
+    await this.col("gameSessions").doc(record.id).set(record);
+    return record;
+  }
+
+  async getGameSessions(limit = 30, gameId?: GameId) {
+    const snap = await this.col("gameSessions")
+      .orderBy("createdAt", "desc")
+      .limit(200)
+      .get();
+    const all = snap.docs.map((d) => d.data() as GameSessionRecord);
+    const filtered = gameId ? all.filter((s) => s.gameId === gameId) : all;
+    return filtered.slice(0, limit);
+  }
+
+  async getGameStatsSummary() {
+    const snap = await this.col("gameSessions")
+      .orderBy("createdAt", "desc")
+      .limit(300)
+      .get();
+    const all = snap.docs.map((d) => d.data() as GameSessionRecord);
+    return computeGameStatsSummary(all, 20);
+  }
+
   async exportAllData() {
-    const [settings, overview, sessions, attempts] = await Promise.all([
-      this.getSettings(),
-      this.getOverviewStats(),
-      this.getSessions(200),
-      this.getAttempts({ issueFilter: "all", limit: 500 }),
-    ]);
+    const [settings, overview, sessions, attempts, gameSessions] =
+      await Promise.all([
+        this.getSettings(),
+        this.getOverviewStats(),
+        this.getSessions(200),
+        this.getAttempts({ issueFilter: "all", limit: 500 }),
+        this.getGameSessions(200),
+      ]);
     return {
       exportedAt: new Date().toISOString(),
       settings,
       overview,
       sessions,
       attempts,
+      gameSessions,
     };
   }
 
   async resetTrainingData() {
-    for (const colName of ["attempts", "sessions", "coachMessages"]) {
+    for (const colName of [
+      "attempts",
+      "sessions",
+      "coachMessages",
+      "gameSessions",
+    ]) {
       const snap = await this.col(colName).limit(450).get();
       if (!snap.empty) {
         const batch = this.firestore.batch();
