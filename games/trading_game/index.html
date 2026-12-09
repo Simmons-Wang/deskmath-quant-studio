@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Game</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/layout.css">
+<link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ===================== SETTINGS SCREEN ===================== -->
+  <div id="settingsScreen">
+    <div class="page-header">
+      <div class="eyebrow">Market Making</div>
+      <h1 class="serif">Trading Game</h1>
+      <p>Quote markets and trade a partially hidden hand of cards against three bots, rotational or open outcry market making.</p>
+    </div>
+
+    <div class="two-col">
+      <div class="panel">
+        <h2>Settings</h2>
+        <div class="field-label">Game Difficulty</div>
+        <div class="diff-grid" id="diffGrid">
+          <div class="diff-option active" data-diff="easy"><span class="radio-dot"></span>Easy</div>
+          <div class="diff-option" data-diff="medium"><span class="radio-dot"></span>Medium</div>
+          <div class="diff-option" data-diff="hard"><span class="radio-dot"></span>Hard</div>
+          <div class="diff-option" data-diff="custom"><span class="radio-dot"></span>Custom</div>
+        </div>
+
+        <div class="select-row">
+          <div class="field-label">Market Making Mode</div>
+          <select id="marketMakingModeSelect">
+            <option value="rotational">Rotational</option>
+            <option value="open_outcry">Open Outcry</option>
+          </select>
+        </div>
+
+        <div id="sliderControls">
+          <div class="slider-pair">
+            <div class="slider-row" style="margin-bottom:0;">
+              <div class="field-label"><span>Number of Cards</span><span class="val" id="numCardsVal">3</span></div>
+              <input type="range" id="numCardsSlider" min="2" max="6" value="3">
+            </div>
+            <div class="slider-row" style="margin-bottom:0;">
+              <div class="field-label"><span>Number of Rounds</span><span class="val" id="numRoundsVal">4</span></div>
+              <input type="range" id="numRoundsSlider" min="1" max="10" value="4">
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <div class="field-label"><span>Time to Answer</span><span class="val" id="timeToAnswerVal">90s</span></div>
+            <input type="range" id="timeToAnswerSlider" min="10" max="90" value="90">
+          </div>
+
+          <div class="slider-pair">
+            <div class="slider-row" style="margin-bottom:0;">
+              <div class="field-label"><span>Min Spread</span><span class="val" id="minSpreadVal">2</span></div>
+              <input type="range" id="minSpreadSlider" min="1" max="10" value="2">
+            </div>
+            <div class="slider-row" style="margin-bottom:0;">
+              <div class="field-label"><span>Max Spread</span><span class="val" id="maxSpreadVal">8</span></div>
+              <input type="range" id="maxSpreadSlider" min="1" max="10" value="8">
+            </div>
+          </div>
+
+          <label class="toggle-row"><input type="checkbox" id="showBalanceToggle" checked> Show balance</label>
+          <label class="toggle-row"><input type="checkbox" id="marketEventsToggle"> Enable market events</label>
+        </div>
+
+        <button class="start-btn" id="startBtn">Start Game</button>
+      </div>
+
+      <div class="stack">
+        <div class="panel">
+          <h2>Statistics</h2>
+          <div class="stat-tiles">
+            <div class="stat-tile"><div class="lbl">Sessions</div><div class="num" id="statsSessions">0</div></div>
+            <div class="stat-tile"><div class="lbl">Best Session</div><div class="num" id="statsBest">--</div></div>
+            <div class="stat-tile"><div class="lbl">Latest</div><div class="num" id="statsLatest">--</div></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Leaderboard</h2>
+          <div class="leaderboard-note">Leaderboards aren't available offline. Your progress is tracked locally in the Statistics panel above.</div>
+        </div>
+
+        <div class="panel">
+          <h2>How to Play</h2>
+          <p style="color:var(--ink-soft); font-size: 13.5px; line-height: 1.7; margin: 0 0 12px;">
+            Each round, a hand of playing cards is dealt — some face-up, at least one face-down.
+            Card values run 2–14 (J=11, Q=12, K=13, A=14). The <b style="color:var(--ink)">market maker</b> for the round
+            sets a bid (what they'll pay) and ask (what they'll charge); everyone else can
+            <b style="color:var(--ink)">buy</b> at the ask, <b style="color:var(--ink)">sell</b> at the bid, or <b style="color:var(--ink)">skip</b>.
+            Once decisions lock in, every card flips face-up and the sum becomes the round's true value — P&L is realized against it.
+          </p>
+          <p style="color:var(--ink-soft); font-size: 13.5px; line-height: 1.7; margin: 0 0 12px;">
+            <b style="color:var(--ink)">Rotational</b> mode cycles the maker role through all 4 players each round.
+            <b style="color:var(--ink)">Open Outcry</b> has everyone race to submit a valid quote — whoever lands first becomes the maker.
+          </p>
+          <p style="color:var(--ink-soft); font-size: 13.5px; line-height: 1.7; margin: 0;">
+            A buy can't exceed your budget; a sell (short) must be coverable against the worst-case true value given
+            what's still hidden. <b style="color:var(--ink)">Market events</b>, when enabled, occasionally constrain the round's
+            cards (e.g. "only even cards," "card 2 is worth 9") — the event is shown before cards are dealt.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== COUNTDOWN ===================== -->
+  <div id="countdownScreen" class="hidden">
+    <div class="countdown-screen">
+      <div class="msg serif">Get ready…</div>
+      <div class="meta mono" id="countdownRoundInfo">Round 1 of 4 · 90s to answer</div>
+    </div>
+  </div>
+
+  <!-- ===================== ROUND SCREEN ===================== -->
+  <div id="roundScreen" class="hidden">
+    <div class="panel">
+      <div class="round-title-row"><span class="rlabel" id="roundLabel">ROUND 1</span></div>
+
+      <div class="player-row" id="playerRow"></div>
+
+      <div class="card-row" id="cardRow"></div>
+
+      <div class="status-bar" id="statusBar"></div>
+
+      <!-- Quoting controls (market maker) -->
+      <div id="quotingControls" class="hidden">
+        <div class="quote-inputs">
+          <div class="quote-field"><label>Bid</label><input type="text" id="bidInput" inputmode="decimal" placeholder="0"></div>
+          <div class="quote-field"><label>Ask</label><input type="text" id="askInput" inputmode="decimal" placeholder="0"></div>
+        </div>
+        <div class="spread-hint" id="spreadHint">Min spread: 2 · Max spread: 8</div>
+        <button class="submit-btn" id="submitQuoteBtn" disabled>Submit Quote</button>
+      </div>
+
+      <!-- Trading controls (traders) -->
+      <div id="tradingControls" class="hidden">
+        <div class="order-amount-label">Order Amount</div>
+        <div class="amount-row" id="amountRow">
+          <button class="amount-pill active" data-amt="1">1</button>
+          <button class="amount-pill" data-amt="5">5</button>
+          <button class="amount-pill" data-amt="10">10</button>
+          <input class="amount-pill custom-input" id="customAmt" placeholder="Custom" inputmode="numeric">
+        </div>
+        <div class="action-row">
+          <button class="action-btn buy" id="buyBtn">Buy ↗</button>
+          <button class="action-btn sell" id="sellBtn">Sell ↘</button>
+          <button class="action-btn skip" id="skipBtn">Skip ⏭</button>
+        </div>
+        <div class="order-error" id="orderError"></div>
+      </div>
+
+      <!-- Resolution panel -->
+      <div id="resolutionPanel" class="hidden">
+        <div id="makerResolution" class="hidden">
+          <div class="resolution-grid">
+            <div>
+              <div class="rlabel">Your Quote</div>
+              <div class="rval mono" id="mrQuote">-- - --</div>
+            </div>
+            <div>
+              <div class="rlabel">True Value</div>
+              <div class="rval mono" id="mrTrueValue">--</div>
+            </div>
+            <div>
+              <div class="rlabel">Player Trades</div>
+              <div class="trade-list" id="mrTrades"></div>
+            </div>
+            <div>
+              <div class="rlabel">Distance from Bid</div>
+              <div class="rval mono" id="mrDistBid">--</div>
+            </div>
+            <div>
+              <div class="rlabel">Distance from Ask</div>
+              <div class="rval mono" id="mrDistAsk">--</div>
+            </div>
+            <div>
+              <div class="rlabel">Within Your Spread</div>
+              <div class="rval" id="mrWithin">--</div>
+            </div>
+            <div>
+              <div class="rlabel">Your Profit / Loss</div>
+              <div class="rval mono" id="mrPnl">--</div>
+            </div>
+          </div>
+          <div class="outcome-banner" id="outcomeBanner">
+            <span class="obadge" id="outcomeBadge"></span>
+            <div>
+              <div class="otitle" id="outcomeTitle"></div>
+              <div class="obody" id="outcomeBody"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="selfReportPanel" class="hidden">
+          <div class="context-line" id="selfReportContext" style="text-align:center; color:var(--ink-soft); margin-bottom: 8px;"></div>
+          <div class="self-report-prompt">What was your profit or loss this round?</div>
+          <div class="self-report-sub">Use a minus sign (-) for losses.</div>
+          <div class="self-report-row" id="selfReportRow">
+            <input type="text" id="selfReportInput" inputmode="decimal" placeholder="0">
+            <button class="submit-btn" id="selfReportSubmit" style="width:auto; padding:13px 24px;">Submit</button>
+          </div>
+          <div class="feedback-line" id="selfReportFeedback"></div>
+        </div>
+
+        <div style="text-align:center; margin-top: 8px;">
+          <button class="start-btn" id="continueBtn" style="width:auto; padding:13px 32px;">Continue</button>
+        </div>
+      </div>
+
+      <div class="round-footer">
+        <div class="progress-track"><div class="progress-fill" id="timerFill" style="width:100%"></div></div>
+        <div class="budget-readout">Budget: <span class="bval" id="budgetVal">500</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== EVENT MODAL ===================== -->
+  <div id="eventModalOverlay" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-eyebrow">Market Event</div>
+      <h3>Market Event!</h3>
+      <p id="eventModalText"></p>
+      <button class="start-btn" id="eventModalStart">Start Round</button>
+    </div>
+  </div>
+
+  <!-- ===================== SUMMARY SCREEN ===================== -->
+  <div id="summaryScreen" class="hidden">
+    <div class="panel">
+      <div class="summary-hero">
+        <div class="status-tag">Market Closed</div>
+        <h2 class="serif">Trading Game</h2>
+        <div class="big-pnl mono" id="summaryPnl">+$0</div>
+        <div class="sub" id="summarySub">Realized P&L · Finished 1st</div>
+      </div>
+      <div class="stat-tiles">
+        <div class="stat-tile"><div class="lbl">Final Score</div><div class="num" id="statFinalScore">500</div></div>
+        <div class="stat-tile"><div class="lbl">Starting Budget</div><div class="num" id="statStartingBudget">$500</div></div>
+        <div class="stat-tile"><div class="lbl">Rounds</div><div class="num" id="statRounds">4</div></div>
+        <div class="stat-tile"><div class="lbl">Place</div><div class="num" id="statPlace">1st</div></div>
+      </div>
+      <div class="summary-actions">
+        <button class="start-btn" id="playAgainBtn">Play Again</button>
+        <button class="start-btn secondary" id="changeSettingsBtn">Change Settings</button>
+      </div>
+      <div class="summary-sentences" id="summarySentences"></div>
+    </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <h2>Final Rankings</h2>
+      <div id="rankingsList"></div>
+    </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <h2>Round by Round</h2>
+      <div id="roundBreakdown"></div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module">
+  import { initApp } from "./ui/app.js";
+  initApp();
+</script>
+</body>
+</html>

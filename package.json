@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/test-domain.ts",
+    "test:games": "node --test games/*/engine/*.test.js",
     "e2e": "tsx scripts/e2e-verify.ts"
   },
   "dependencies": {

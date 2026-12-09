@@ -1,0 +1,1719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Two-Way Market</title>
+<style>
+/* Design tokens — trading-terminal identity. Light palette lives on bare
+   :root; dark redefinitions happen twice (media query + explicit [data-theme]
+   stamp) so both the OS-driven default and an explicit in-app toggle work. */
+
+:root {
+  --ground: #f3efe4;
+  --paper: #fffdf7;
+  --paper-dim: #ece6d6;
+  --ink: #1c1a14;
+  --ink-soft: #6b6350;
+  --ink-faint: #a89f88;
+  --brass: #a9791f;
+  --brass-deep: #7d5a17;
+  --brass-glow: rgba(169, 121, 31, 0.16);
+  --bid: #b0323a;
+  --bid-soft: rgba(176, 50, 58, 0.12);
+  --ask: #1f7a68;
+  --ask-soft: rgba(31, 122, 104, 0.12);
+  --rule: #d8cfb8;
+  --shadow: rgba(28, 26, 20, 0.16);
+  --felt: #16261f;
+  --felt-2: #1d3128;
+}
+
+:root:not([data-theme="light"]) {
+  @media (prefers-color-scheme: dark) {
+    --ground: #0f1210;
+    --paper: #171b17;
+    --paper-dim: #1d221c;
+    --ink: #ece7d6;
+    --ink-soft: #a8a290;
+    --ink-faint: #6c6858;
+    --brass: #d4a63a;
+    --brass-deep: #e9c05f;
+    --brass-glow: rgba(212, 166, 58, 0.14);
+    --bid: #e2707a;
+    --bid-soft: rgba(226, 112, 122, 0.14);
+    --ask: #4fbfa4;
+    --ask-soft: rgba(79, 191, 164, 0.14);
+    --rule: #303629;
+    --shadow: rgba(0, 0, 0, 0.5);
+    --felt: #0c1613;
+    --felt-2: #12201a;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #0f1210;
+  --paper: #171b17;
+  --paper-dim: #1d221c;
+  --ink: #ece7d6;
+  --ink-soft: #a8a290;
+  --ink-faint: #6c6858;
+  --brass: #d4a63a;
+  --brass-deep: #e9c05f;
+  --brass-glow: rgba(212, 166, 58, 0.14);
+  --bid: #e2707a;
+  --bid-soft: rgba(226, 112, 122, 0.14);
+  --ask: #4fbfa4;
+  --ask-soft: rgba(79, 191, 164, 0.14);
+  --rule: #303629;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --felt: #0c1613;
+  --felt-2: #12201a;
+}
+
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+
+.serif { font-family: "system-serif", Iowan, Palatino, Georgia, "Times New Roman", serif; }
+.mono {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@font-face {
+  font-family: "system-serif";
+  src: local("Iowan Old Style"), local("Palatino Linotype"), local("Palatino"), local("Georgia");
+}
+
+
+body {
+  margin: 0;
+  background: var(--ground);
+  background-image: repeating-linear-gradient(180deg, transparent 0 39px, var(--rule) 39px 40px);
+  background-size: 100% 40px;
+  background-attachment: local;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+.app { width: 100%; max-width: 560px; }
+.hidden { display: none !important; }
+
+.masthead { text-align: center; margin-bottom: 22px; }
+.masthead .kicker {
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--brass);
+  font-weight: 600;
+}
+.masthead h1 {
+  font-family: "system-serif", Iowan, Palatino, Georgia, serif;
+  font-weight: 500;
+  font-size: 32px;
+  margin: 4px 0 0;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+}
+.masthead .rule {
+  width: 64px;
+  height: 2px;
+  background: var(--brass);
+  margin: 12px auto 0;
+  opacity: 0.6;
+}
+
+.selector-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.pill-switch {
+  display: flex;
+  gap: 2px;
+  background: var(--paper-dim);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 3px;
+  width: fit-content;
+}
+.pill-switch button {
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 9px 16px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  font-weight: 700;
+  font-family: inherit;
+}
+.pill-switch button.active { background: var(--felt); color: #f0e9d2; }
+
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 14px;
+  padding: 0 2px;
+}
+.eyebrow {
+  color: var(--brass);
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+h1.title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  font-family: "system-serif", Iowan, Palatino, Georgia, serif;
+}
+h1.title .mono { color: var(--brass-deep); font-family: inherit; font-weight: 700; }
+
+.footer-note {
+  text-align: center;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  margin-top: 16px;
+  letter-spacing: 0.02em;
+}
+kbd {
+  background: var(--paper-dim);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  border: 1px solid var(--rule);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+
+/* ---------- Badges ---------- */
+.badge {
+  background: var(--felt);
+  border: 1px solid var(--felt-2);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 11px;
+  color: #b7c4ba;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.badge b { color: #f0e9d2; font-size: 15px; letter-spacing: 0; text-transform: none; }
+.badge.pos b { color: #6fd3a8; }
+.badge.neg b { color: #e28a8a; }
+
+/* ---------- Terminal panel ---------- */
+.panel {
+  background: var(--felt);
+  border-radius: 16px;
+  box-shadow: 0 20px 44px var(--shadow), inset 0 0 0 1px var(--felt-2);
+  overflow: hidden;
+}
+.card-strip {
+  background: linear-gradient(180deg, var(--felt-2), var(--felt));
+  padding: 26px 22px 20px;
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.3);
+  min-height: 90px;
+  align-items: center;
+}
+
+/* ---------- Playing-card unit ---------- */
+.card {
+  width: 64px;
+  height: 90px;
+  border-radius: 7px;
+  position: relative;
+  perspective: 700px;
+}
+.card .face {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  display: flex;
+  backface-visibility: hidden;
+}
+.card.down .face {
+  background:
+    repeating-linear-gradient(45deg, rgba(212, 166, 58, 0.14) 0 4px, transparent 4px 8px),
+    repeating-linear-gradient(-45deg, rgba(212, 166, 58, 0.14) 0 4px, transparent 4px 8px),
+    #0e1a15;
+  border: 1.5px solid var(--brass);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35), inset 0 0 0 3px #0e1a15;
+  align-items: center;
+  justify-content: center;
+}
+.card.down .glyph {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--brass);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0e1a15;
+}
+.card.down .glyph::before {
+  content: "$";
+  font-family: "system-serif", Georgia, serif;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--brass);
+}
+.card.up .face {
+  background: var(--paper);
+  border: 1.5px solid var(--rule);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 5px 6px;
+}
+.card.up .face.red { color: var(--bid); }
+.card.up .face.black { color: var(--ink); }
+.card.up .corner { display: flex; flex-direction: column; align-items: center; line-height: 0.95; font-family: "system-serif", Georgia, serif; }
+.card.up .corner .rank { font-size: 15px; font-weight: 700; }
+.card.up .corner .pip { font-size: 12px; }
+.card.up .corner.br { align-self: flex-end; transform: rotate(180deg); }
+.card.up .center-pip { align-self: center; font-size: 26px; line-height: 1; }
+.card.up .center-pip.text { font-size: 20px; font-weight: 700; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+.card.flipping { animation: flipIn 0.46s cubic-bezier(0.2, 0.7, 0.3, 1); }
+@keyframes flipIn {
+  0% { transform: rotateY(-100deg) scale(0.9); }
+  60% { transform: rotateY(10deg) scale(1.03); }
+  100% { transform: rotateY(0deg) scale(1); }
+}
+
+/* ---------- Body area / prompts ---------- */
+.body-area {
+  padding: 34px 30px 28px;
+  text-align: center;
+  min-height: 226px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--paper);
+}
+.context-line { color: var(--ink-soft); font-size: 14px; margin-bottom: 10px; }
+.event-line { color: var(--brass-deep); font-size: 12.5px; font-weight: 700; letter-spacing: 0.03em; margin-bottom: 10px; }
+.prompt { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-size: 21px; margin: 4px 0 6px; font-weight: 500; text-wrap: balance; }
+.subtext { color: var(--ink-faint); font-size: 12.5px; margin-bottom: 22px; }
+.quote-display { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-size: 24px; margin: 6px 0 26px; color: var(--ink-soft); }
+.quote-display .num { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 26px; padding: 0 2px; }
+.quote-display .bid { color: var(--bid); }
+.quote-display .ask { color: var(--ask); }
+
+/* ---------- Answer row ---------- */
+.answer-row { display: flex; justify-content: center; gap: 10px; }
+.answer-row input {
+  border: 1.5px solid var(--rule);
+  border-radius: 10px;
+  padding: 13px 16px;
+  font-size: 17px;
+  width: 200px;
+  outline: none;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink);
+  background: var(--paper);
+  text-align: center;
+}
+.answer-row input:focus { border-color: var(--brass); box-shadow: 0 0 0 3px var(--brass-glow); }
+.answer-row input::placeholder { color: var(--ink-faint); }
+
+.btn {
+  border: none;
+  border-radius: 10px;
+  padding: 13px 22px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  font-family: inherit;
+}
+.btn-primary { background: var(--felt); color: #f0e9d2; }
+.btn-primary:hover { background: var(--felt-2); }
+.btn-primary:disabled { opacity: 0.5; cursor: default; }
+
+/* ---------- Order amount pills ---------- */
+.order-amount-label { text-align: left; color: var(--ink-faint); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 700; margin-bottom: 9px; }
+.amount-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.amount-pill {
+  flex: 1;
+  border: 1.5px solid var(--rule);
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--ink);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.amount-pill.active { background: var(--felt); color: #f0e9d2; border-color: var(--felt); }
+.amount-pill.custom-input { text-align: center; outline: none; }
+.amount-pill.custom-input:focus { border-color: var(--brass); }
+
+.action-row { display: flex; gap: 8px; }
+.action-btn {
+  flex: 1;
+  border-radius: 10px;
+  padding: 13px 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1.5px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+.action-btn.buy { border-color: var(--ask); color: var(--ask); }
+.action-btn.buy:hover { background: var(--ask-soft); }
+.action-btn.sell { border-color: var(--bid); color: var(--bid); }
+.action-btn.sell:hover { background: var(--bid-soft); }
+.action-btn.skip { color: var(--ink-soft); }
+.action-btn.skip:hover { background: var(--paper-dim); }
+.action-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Making bid/ask inputs ---------- */
+.quote-inputs { display: flex; gap: 14px; justify-content: center; margin-bottom: 20px; }
+.quote-field { text-align: left; }
+.quote-field label { display: block; font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 700; color: var(--ink-faint); margin-bottom: 7px; }
+.quote-field input {
+  width: 106px;
+  border: 1.5px solid var(--rule);
+  border-radius: 10px;
+  padding: 11px 12px;
+  font-size: 19px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  outline: none;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+}
+.quote-field.bid label { color: var(--bid); }
+.quote-field.bid input { border-color: var(--bid); }
+.quote-field.bid input:focus { box-shadow: 0 0 0 3px var(--bid-soft); }
+.quote-field.ask label { color: var(--ask); }
+.quote-field.ask input { border-color: var(--ask); }
+.quote-field.ask input:focus { box-shadow: 0 0 0 3px var(--ask-soft); }
+
+.submit-quote-btn {
+  width: 100%;
+  background: var(--felt);
+  color: #f0e9d2;
+  border: none;
+  border-radius: 10px;
+  padding: 14px 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  margin-top: 2px;
+}
+.submit-quote-btn:hover { background: var(--felt-2); }
+.submit-quote-btn:disabled { opacity: 0.5; cursor: default; }
+
+.fill-log { font-size: 12.5px; color: var(--ink-faint); margin-top: 14px; min-height: 18px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.fill-log.pos { color: var(--ask); font-weight: 700; }
+.fill-log.neg { color: var(--bid); font-weight: 700; }
+
+.progress-track { height: 3px; background: var(--felt-2); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--brass); transition: width 0.3s linear; }
+
+/* ---------- Settings ---------- */
+.settings-panel { background: var(--paper); border-radius: 16px; box-shadow: 0 20px 44px var(--shadow); padding: 30px; border: 1px solid var(--rule); }
+.settings-panel h2 { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-weight: 500; margin: 0 0 24px; font-size: 21px; }
+.field-label { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; color: var(--ink-faint); margin-bottom: 10px; display: flex; justify-content: space-between; }
+.field-label .val { color: var(--brass-deep); font-weight: 700; letter-spacing: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: none; }
+.diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 24px; }
+.diff-option { border: 1.5px solid var(--rule); border-radius: 10px; padding: 13px 14px; display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: var(--ink); }
+.diff-option.active { border-color: var(--brass); background: var(--brass-glow); color: var(--brass-deep); font-weight: 700; }
+.radio-dot { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--ink-faint); flex-shrink: 0; position: relative; }
+.diff-option.active .radio-dot { border-color: var(--brass); }
+.diff-option.active .radio-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--brass); }
+.slider-row { margin-bottom: 24px; }
+input[type="range"] { width: 100%; accent-color: var(--brass); height: 4px; }
+.toggle-row { display: flex; align-items: center; gap: 10px; margin-bottom: 13px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.toggle-row input { accent-color: var(--brass); width: 16px; height: 16px; }
+.start-btn {
+  width: 100%;
+  background: var(--felt);
+  color: #f0e9d2;
+  border: none;
+  border-radius: 10px;
+  padding: 16px 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  margin-top: 14px;
+}
+.start-btn:hover { background: var(--felt-2); }
+
+/* ---------- Results ---------- */
+.results-panel { background: var(--paper); border-radius: 16px; box-shadow: 0 20px 44px var(--shadow); padding: 38px 30px; text-align: center; border: 1px solid var(--rule); }
+.results-panel h2 { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-weight: 500; font-size: 24px; margin: 0 0 6px; }
+.results-panel .sub { color: var(--ink-faint); font-size: 13px; margin-bottom: 28px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin-bottom: 26px; }
+.stat-box { background: var(--felt); border-radius: 12px; padding: 18px 8px; }
+.stat-box .num { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 20px; font-weight: 700; color: #f0e9d2; }
+.stat-box .num.pos { color: #6fd3a8; }
+.stat-box .num.neg { color: #e28a8a; }
+.stat-box .lbl { font-size: 10px; color: #9aa398; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 5px; font-weight: 700; }
+
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <div class="masthead">
+    <div class="kicker">Interview Practice</div>
+    <h1 class="serif">Two-Way Market</h1>
+    <div class="rule"></div>
+  </div>
+
+  <div class="selector-row">
+    <div class="pill-switch" id="gamePicker"></div>
+    <div class="pill-switch" id="modeSwitch">
+      <button data-mode="taking" class="active">Market Taking</button>
+      <button data-mode="making">Market Making</button>
+    </div>
+  </div>
+
+  <!-- ===================== SETTINGS SCREEN ===================== -->
+  <div id="settingsScreen">
+    <div class="settings-panel">
+      <h2 id="settingsTitle">Settings</h2>
+
+      <div class="field-label">Game Difficulty</div>
+      <div class="diff-grid" id="diffGrid">
+        <div class="diff-option" data-diff="easy"><span class="radio-dot"></span>Easy</div>
+        <div class="diff-option" data-diff="medium"><span class="radio-dot"></span>Medium</div>
+        <div class="diff-option" data-diff="hard"><span class="radio-dot"></span>Hard</div>
+        <div class="diff-option active" data-diff="custom"><span class="radio-dot"></span>Custom</div>
+      </div>
+
+      <div class="slider-row">
+        <div class="field-label" id="unitsLabel"><span>Number of Units</span><span class="val" id="cardsVal">4</span></div>
+        <input type="range" id="cardsSlider" min="2" max="8" value="4">
+      </div>
+
+      <div class="slider-row">
+        <div class="field-label"><span>Number of Rounds</span><span class="val" id="roundsVal">6</span></div>
+        <input type="range" id="roundsSlider" min="3" max="12" value="6">
+      </div>
+
+      <div class="slider-row">
+        <div class="field-label"><span>Time to Answer</span><span class="val" id="timeVal">No limit</span></div>
+        <input type="range" id="timeSlider" min="0" max="60" step="5" value="0">
+      </div>
+
+      <label class="toggle-row"><input type="checkbox" id="showBalance" checked> Show balance</label>
+      <label class="toggle-row"><input type="checkbox" id="marketEvents"> Enable market events</label>
+
+      <button class="start-btn" id="startBtn">Start Game</button>
+    </div>
+    <div class="footer-note">Runs entirely in your browser — no accounts, no data leaves this page.</div>
+  </div>
+
+  <!-- ===================== GAME SCREEN ===================== -->
+  <div id="gameScreen" class="hidden">
+    <div class="header-row">
+      <div>
+        <div class="eyebrow" id="gameEyebrow">MARKET TAKING</div>
+        <h1 class="title">Round <span class="mono" id="roundNum">1</span> of <span class="mono" id="roundTotal">6</span></h1>
+      </div>
+      <div class="badge" id="budgetBadge"><span>Budget</span> <b class="mono" id="budgetVal">500</b></div>
+    </div>
+
+    <div class="panel">
+      <div class="card-strip" id="cardStrip"></div>
+
+      <div class="body-area">
+        <div class="progress-track">
+          <div class="progress-fill" id="timerFill" style="width:100%"></div>
+        </div>
+        <div style="height:20px;"></div>
+
+        <!-- TAKING: trade step -->
+        <div id="takingTrade">
+          <div class="context-line" id="handContext">2 revealed, 2 hidden.</div>
+          <div class="event-line hidden" id="eventBanner"></div>
+          <div class="quote-display">The market maker quotes <span class="num bid" id="quoteBid">--</span> at <span class="num ask" id="quoteAsk">--</span></div>
+
+          <div class="order-amount-label">Order Amount</div>
+          <div class="amount-row" id="amountRow">
+            <button class="amount-pill active" data-amt="1">1</button>
+            <button class="amount-pill" data-amt="5">5</button>
+            <button class="amount-pill" data-amt="10">10</button>
+            <input class="amount-pill custom-input" id="customAmt" placeholder="#" inputmode="numeric">
+          </div>
+          <div class="action-row">
+            <button class="action-btn buy" id="buyBtn">Buy ↗</button>
+            <button class="action-btn sell" id="sellBtn">Sell ↘</button>
+            <button class="action-btn skip" id="skipBtn">Skip ⏭</button>
+          </div>
+        </div>
+
+        <!-- TAKING: P&L question step -->
+        <div id="takingPnl" class="hidden">
+          <div class="context-line" id="pnlContext">You sold 5 units at 25.</div>
+          <div class="prompt">What was your profit or loss this round?</div>
+          <div class="subtext">Use a minus sign (–) for losses.</div>
+          <div class="answer-row">
+            <input type="text" id="pnlInput" placeholder="0" inputmode="decimal" autocomplete="off">
+            <button class="btn btn-primary" id="pnlSubmit">Submit</button>
+          </div>
+          <div class="fill-log" id="pnlFeedback"></div>
+        </div>
+
+        <!-- MAKING: quoting step -->
+        <div id="makingQuote" class="hidden">
+          <div class="context-line" id="handContextMaking">2 revealed, 2 hidden.</div>
+          <div class="event-line hidden" id="eventBannerMaking"></div>
+          <div class="context-line" id="makingContext">Set your two-way market.</div>
+          <div class="quote-inputs">
+            <div class="quote-field bid">
+              <label>Your Bid</label>
+              <input type="text" id="bidInput" inputmode="decimal" placeholder="0">
+            </div>
+            <div class="quote-field ask">
+              <label>Your Ask</label>
+              <input type="text" id="askInput" inputmode="decimal" placeholder="0">
+            </div>
+          </div>
+          <button class="submit-quote-btn" id="submitQuoteBtn">Submit Quote</button>
+          <div class="fill-log" id="makingFeedback"></div>
+        </div>
+      </div>
+    </div>
+    <div class="footer-note">Press <kbd>Enter</kbd> to submit</div>
+  </div>
+
+  <!-- ===================== RESULTS SCREEN ===================== -->
+  <div id="resultsScreen" class="hidden">
+    <div class="results-panel">
+      <h2 id="resultsTitle">Session Complete</h2>
+      <div class="sub" id="resultsSub">Here's how you did.</div>
+      <div class="stat-grid" id="statGrid"></div>
+      <button class="start-btn" id="playAgainBtn">Play Again</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+// ---- engine/shuffle.js ----
+// Small, dependency-free shuffle/sampling helpers shared by every randomizer.
+// Take an explicit rng (rather than reaching for Math.random) so callers —
+// and tests — can supply a seeded generator for reproducible deals.
+
+/** Fisher-Yates shuffle. Does not mutate the input; returns a new array. */
+function shuffle(arr, rng) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * Picks a random hidden-count in [1, numUnits - 1] and returns the Set of
+ * indices (into a length-numUnits array) that should be hidden. Guarantees at
+ * least one hidden and at least one revealed unit.
+ */
+function pickHiddenIndices(numUnits, rng) {
+  if (numUnits < 2) throw new Error("need at least 2 units to have both hidden and revealed");
+  const hiddenCount = 1 + Math.floor(rng() * (numUnits - 1));
+  const order = shuffle([...Array(numUnits).keys()], rng);
+  return new Set(order.slice(0, hiddenCount));
+}
+
+
+// ---- engine/randomizer.js ----
+// A "randomizer" is the pluggable source of a round's hidden/revealed outcomes
+// (a card hand, a set of coin flips, a set of dice). Every game mode (Taking,
+// Making) is written only against this interface, never against a specific
+// game's internals — that's what lets a new randomizer (coin, dice, ...) work
+// with the existing modes for free.
+//
+// A randomizer implementation must provide:
+//
+//   id            string   unique key, e.g. "cards"
+//   label         string   display name, e.g. "Cards"
+//   minUnits      number   smallest valid "number of units" setting
+//   maxUnits      number   largest valid "number of units" setting
+//   evPerUnit     number   expected value of a single unrevealed unit
+//   deal(numUnits, rng) -> Unit[]
+//       Deals a fresh hand of numUnits units. Each Unit is a plain object with
+//       at least { value: number, hidden: boolean } plus whatever extra fields
+//       the renderer needs (suit, rank, dieFace, ...). Must call rng() (see
+//       below) for all randomness so results are reproducible under test.
+//
+// `rng` is a zero-arg function returning a float in [0, 1) — pass Math.random
+// in production, a seeded generator in tests.
+
+/** @typedef {{ value: number, hidden: boolean, [key: string]: any }} Unit */
+
+/**
+ * @typedef {Object} Randomizer
+ * @property {string} id
+ * @property {string} label
+ * @property {number} minUnits
+ * @property {number} maxUnits
+ * @property {number} evPerUnit
+ * @property {(numUnits: number, rng: () => number) => Unit[]} deal
+ */
+
+const registry = new Map();
+
+/** @param {Randomizer} randomizer */
+function registerRandomizer(randomizer) {
+  registry.set(randomizer.id, randomizer);
+}
+
+/** @returns {Randomizer} */
+function getRandomizer(id) {
+  const r = registry.get(id);
+  if (!r) throw new Error(`Unknown randomizer: ${id}`);
+  return r;
+}
+
+/** @returns {Randomizer[]} */
+function listRandomizers() {
+  return [...registry.values()];
+}
+
+
+// ---- engine/roundEngine.js ----
+// Pure game logic — no DOM access anywhere in this file. Given a randomizer
+// (see engine/randomizer.js) and settings, this computes everything a round
+// needs: the dealt hand, its true value, the player-visible EV estimate,
+// maker quotes, simulated counterparty fills (Making mode), and P&L (Taking
+// mode). Kept DOM-free so it can run — and be tested — under plain Node.
+
+/**
+ * Deals one round's hand and derives the values every mode needs.
+ * @param {import("./randomizer.js").Randomizer} randomizer
+ * @param {number} numUnits
+ * @param {() => number} rng
+ */
+function dealRound(randomizer, numUnits, rng) {
+  const hand = randomizer.deal(numUnits, rng);
+  const trueValue = hand.reduce((sum, u) => sum + u.value, 0);
+  const hiddenCount = hand.filter((u) => u.hidden).length;
+  const revealedSum = hand.reduce((sum, u) => sum + (u.hidden ? 0 : u.value), 0);
+  const estimate = revealedSum + hiddenCount * randomizer.evPerUnit;
+  return { hand, trueValue, hiddenCount, revealedSum, estimate };
+}
+
+/**
+ * Applies a market event shock to a true value, simulating news between
+ * rounds. Returns { trueValue, shock } — shock is 0 when no event fires.
+ */
+function applyMarketEvent(trueValue, { enabled, isFirstRound, rng }) {
+  if (!enabled || isFirstRound || rng() >= 0.25) {
+    return { trueValue: round2(trueValue), shock: 0 };
+  }
+  const shock = round2((rng() < 0.5 ? -1 : 1) * (1 + rng() * 3));
+  return { trueValue: round2(trueValue + shock), shock };
+}
+
+/**
+ * Builds a maker's two-way quote around a (possibly noisy) reference value.
+ * Spread is randomized 1-3 wide; the quote is not perfectly centered (skew),
+ * simulating a maker who isn't giving away the exact fair value for free.
+ */
+function quoteAround(fv, rng) {
+  const spread = 1 + rng() * 2;
+  const skew = (rng() - 0.5) * 1.5;
+  const mid = fv + skew;
+  return {
+    bid: round2(mid - spread / 2),
+    ask: round2(mid + spread / 2),
+  };
+}
+
+/**
+ * Market Taking: player bought/sold at `price` against a quote built around
+ * `fvAtFill` (the true value at the moment the quote was shown). Returns the
+ * actual P&L for that fill.
+ */
+function takingPnl({ side, price, amt, fvAtFill }) {
+  const raw = side === "buy" ? (fvAtFill - price) * amt : (price - fvAtFill) * amt;
+  return round2(raw);
+}
+
+/**
+ * Market Making: simulates whether a counterparty trades against the
+ * player's bid/ask, weighted toward whichever side is mispriced relative to
+ * the true value `fv`. Returns { fillSide, amt, pnl } — fillSide is one of
+ * "hit_bid" | "lifted_ask" | "none".
+ */
+function simulateCounterparty({ bid, ask, fv, rng }) {
+  const noiseFloor = 0.4;
+  const bidRich = bid - fv;   // positive -> bid priced above fv, counterparty happy to sell to us
+  const askCheap = fv - ask;  // positive -> ask priced below fv, counterparty happy to buy from us
+
+  const hitBidProb = clamp(0.5 + bidRich * 0.35, 0.05, 0.9);
+  const liftAskProb = clamp(0.5 + askCheap * 0.35, 0.05, 0.9);
+  const roll = rng();
+
+  if (bidRich > noiseFloor && roll < hitBidProb) {
+    const amt = 1 + Math.floor(rng() * 3);
+    return { fillSide: "hit_bid", amt, pnl: round2((fv - bid) * amt) };
+  }
+  if (askCheap > noiseFloor && roll > 1 - liftAskProb) {
+    const amt = 1 + Math.floor(rng() * 3);
+    return { fillSide: "lifted_ask", amt, pnl: round2((ask - fv) * amt) };
+  }
+  return { fillSide: "none", amt: 0, pnl: 0 };
+}
+
+/**
+ * Responsiveness check for Making mode: did the player move their market in
+ * the direction implied by the previous round's fill (or reasonably hold if
+ * there was no fill)? Returns true/false.
+ */
+function isResponsiveMove({ prevBid, prevAsk, bid, ask, lastFillSide }) {
+  const midMoved = (bid + ask) / 2 - (prevBid + prevAsk) / 2;
+  if (lastFillSide === "hit_bid") return midMoved < -0.01;      // got long -> should lower market
+  if (lastFillSide === "lifted_ask") return midMoved > 0.01;    // got short -> should raise market
+  return true; // no fill last round: any adjustment or hold is fine
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+
+// ---- engine/scoring.js ----
+// Session-level bookkeeping: running budget, per-round history, and the
+// aggregate stats shown on the results screen. Pure logic, no DOM.
+
+
+function createSession(startBudget = 500) {
+  return {
+    startBudget,
+    budget: startBudget,
+    history: [],
+    // Making-mode extras
+    position: 0,
+    fills: 0,
+    spreadSum: 0,
+    responsiveHits: 0,
+    responsiveChecks: 0,
+  };
+}
+
+function applyPnl(session, pnl) {
+  session.budget = round2(session.budget + pnl);
+}
+
+function takingResults(session) {
+  const graded = session.history.filter((h) => h.pnlGiven != null && !h.timedOut);
+  const correct = graded.filter((h) => h.pnlCorrect).length;
+  const accuracyPct = graded.length ? Math.round((correct / graded.length) * 100) : 0;
+  const trades = session.history.filter((h) => h.side === "buy" || h.side === "sell").length;
+  return {
+    netPnl: round2(session.budget - session.startBudget),
+    accuracyPct,
+    trades,
+  };
+}
+
+function makingResults(session) {
+  const spreadRounds = session.history.filter((h) => h.spread !== undefined);
+  const avgSpread = spreadRounds.length ? session.spreadSum / spreadRounds.length : 0;
+  const responsivenessPct = session.responsiveChecks
+    ? Math.round((session.responsiveHits / session.responsiveChecks) * 100)
+    : 100;
+  return {
+    netPnl: round2(session.budget - session.startBudget),
+    fills: session.fills,
+    avgSpread: round2(avgSpread),
+    responsivenessPct,
+  };
+}
+
+
+// ---- games/cards.js ----
+// Standard 52-card deck randomizer. Each round shuffles a fresh deck and deals
+// numUnits cards; a random subset (at least 1, at most numUnits - 1) is dealt
+// face-down. Values: 2-10 face value, J=11, Q=12, K=13, A=14 (uniform 2..14).
+
+
+const SUITS = [
+  { key: "spades", symbol: "♠", color: "black" },
+  { key: "hearts", symbol: "♥", color: "red" },
+  { key: "clubs", symbol: "♣", color: "black" },
+  { key: "diamonds", symbol: "♦", color: "red" },
+];
+
+const RANKS = [
+  { key: "2", value: 2 }, { key: "3", value: 3 }, { key: "4", value: 4 },
+  { key: "5", value: 5 }, { key: "6", value: 6 }, { key: "7", value: 7 },
+  { key: "8", value: 8 }, { key: "9", value: 9 }, { key: "10", value: 10 },
+  { key: "J", value: 11 }, { key: "Q", value: 12 }, { key: "K", value: 13 },
+  { key: "A", value: 14 },
+];
+
+const EV_PER_CARD = RANKS.reduce((sum, r) => sum + r.value, 0) / RANKS.length; // 8
+
+function freshDeck() {
+  const deck = [];
+  for (const s of SUITS) {
+    for (const r of RANKS) {
+      deck.push({ rank: r.key, value: r.value, suit: s.key, symbol: s.symbol, color: s.color });
+    }
+  }
+  return deck;
+}
+
+const cardsRandomizer = {
+  id: "cards",
+  label: "Cards",
+  unitLabel: "Cards",
+  minUnits: 2,
+  maxUnits: 8,
+  evPerUnit: EV_PER_CARD,
+
+  deal(numUnits, rng) {
+    const deck = shuffle(freshDeck(), rng);
+    const hiddenSet = pickHiddenIndices(numUnits, rng);
+
+    const hand = [];
+    for (let i = 0; i < numUnits; i++) {
+      hand.push({ ...deck[i], hidden: hiddenSet.has(i) });
+    }
+    return hand;
+  },
+};
+
+
+// ---- games/coin.js ----
+// Coin-flip randomizer. Each unit is one flip, worth 1 (heads) or 0 (tails) —
+// a Bernoulli(0.5) trial. EV per unit is 0.5. Deliberately the simplest
+// possible randomizer: good for drilling raw EV-of-a-sum intuition without
+// card-rank arithmetic in the way.
+
+
+const coinRandomizer = {
+  id: "coin",
+  label: "Coin Flips",
+  unitLabel: "Flips",
+  minUnits: 2,
+  maxUnits: 20,
+  evPerUnit: 0.5,
+
+  deal(numUnits, rng) {
+    const hiddenSet = pickHiddenIndices(numUnits, rng);
+    const hand = [];
+    for (let i = 0; i < numUnits; i++) {
+      const isHeads = rng() < 0.5;
+      hand.push({ value: isHeads ? 1 : 0, face: isHeads ? "H" : "T", hidden: hiddenSet.has(i) });
+    }
+    return hand;
+  },
+};
+
+
+// ---- games/dice.js ----
+// Six-sided die randomizer. Each unit is one die roll, uniform on 1..6.
+// EV per unit is 3.5 — the classic number to drill mental EV math against.
+
+
+const diceRandomizer = {
+  id: "dice",
+  label: "Dice",
+  unitLabel: "Dice",
+  minUnits: 2,
+  maxUnits: 12,
+  evPerUnit: 3.5,
+
+  deal(numUnits, rng) {
+    const hiddenSet = pickHiddenIndices(numUnits, rng);
+    const hand = [];
+    for (let i = 0; i < numUnits; i++) {
+      const pips = 1 + Math.floor(rng() * 6);
+      hand.push({ value: pips, pips, hidden: hiddenSet.has(i) });
+    }
+    return hand;
+  },
+};
+
+
+// ---- ui/dom.js ----
+const $ = (id) => document.getElementById(id);
+
+function setPos(el, isPos, isNeg) {
+  el.classList.toggle("pos", isPos);
+  el.classList.toggle("neg", isNeg);
+}
+
+
+// ---- ui/timer.js ----
+// Visual countdown bar. No-op (stays full) when timeLimit is 0 ("no limit").
+
+function createTimerBar(fillEl) {
+  let handle = null;
+
+  function clear() {
+    if (handle) { clearInterval(handle); handle = null; }
+  }
+
+  function start(timeLimit, onTimeout) {
+    clear();
+    if (!timeLimit) { fillEl.style.width = "100%"; return; }
+    let remaining = timeLimit;
+    fillEl.style.width = "100%";
+    handle = setInterval(() => {
+      remaining -= 0.1;
+      fillEl.style.width = Math.max(0, (remaining / timeLimit) * 100) + "%";
+      if (remaining <= 0) {
+        clear();
+        onTimeout();
+      }
+    }, 100);
+  }
+
+  return { start, clear };
+}
+
+
+// ---- ui/cardRenderer.js ----
+// Renders a cards.js Unit ({ rank, suit, symbol, color, hidden }) as a
+// playing-card face: corner rank+pip top-left, mirrored bottom-right, big
+// suit symbol centered.
+
+const cardRenderer = {
+  faceHTML(unit) {
+    return `
+      <div class="face ${unit.color}">
+        <span class="corner tl"><span class="rank">${unit.rank}</span><span class="pip">${unit.symbol}</span></span>
+        <span class="center-pip">${unit.symbol}</span>
+        <span class="corner br"><span class="rank">${unit.rank}</span><span class="pip">${unit.symbol}</span></span>
+      </div>`;
+  },
+  backHTML() {
+    return `<div class="face"><span class="glyph"></span></div>`;
+  },
+};
+
+
+// ---- ui/coinRenderer.js ----
+// Renders a coin.js Unit ({ face: "H"|"T", hidden }) as a coin face showing
+// H or T large and centered, plus the numeric value (1 or 0) as a caption.
+
+const coinRenderer = {
+  faceHTML(unit) {
+    return `
+      <div class="face black">
+        <span class="corner tl"><span class="rank">${unit.face}</span></span>
+        <span class="center-pip text">${unit.face}</span>
+        <span class="corner br"><span class="rank">${unit.face}</span></span>
+      </div>`;
+  },
+  backHTML() {
+    return `<div class="face"><span class="glyph"></span></div>`;
+  },
+};
+
+
+// ---- ui/diceRenderer.js ----
+// Renders a dice.js Unit ({ pips: 1-6, hidden }) as a die face using the
+// Unicode die-face glyphs (⚀-⚅) centered, with the numeral in the corners.
+
+const DICE_GLYPHS = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"]; // index by pip count 1-6
+
+const diceRenderer = {
+  faceHTML(unit) {
+    const glyph = DICE_GLYPHS[unit.pips] || String(unit.pips);
+    return `
+      <div class="face black">
+        <span class="corner tl"><span class="rank">${unit.pips}</span></span>
+        <span class="center-pip">${glyph}</span>
+        <span class="corner br"><span class="rank">${unit.pips}</span></span>
+      </div>`;
+  },
+  backHTML() {
+    return `<div class="face"><span class="glyph"></span></div>`;
+  },
+};
+
+
+// ---- ui/gameCatalog.js ----
+// Wires each randomizer (games/*.js) to its visual renderer (ui/*Renderer.js)
+// and registers it with the engine's randomizer registry. Adding a new game
+// means: write games/newGame.js implementing the Randomizer interface, write
+// ui/newGameRenderer.js implementing { faceHTML(unit), backHTML() }, then add
+// one entry here.
+
+
+
+
+
+
+
+
+const CATALOG = [
+  { randomizer: cardsRandomizer, renderer: cardRenderer },
+  { randomizer: coinRandomizer, renderer: coinRenderer },
+  { randomizer: diceRandomizer, renderer: diceRenderer },
+];
+
+for (const entry of CATALOG) {
+  registerRandomizer(entry.randomizer);
+}
+
+function rendererFor(gameId) {
+  const entry = CATALOG.find((e) => e.randomizer.id === gameId);
+  if (!entry) throw new Error(`No renderer registered for game: ${gameId}`);
+  return entry.renderer;
+}
+
+
+// ---- ui/render.js ----
+
+
+
+
+
+
+const rng = Math.random;
+
+const DIFF_PRESETS = {
+  easy: { cards: 3, rounds: 5, time: 0 },
+  medium: { cards: 4, rounds: 8, time: 30 },
+  hard: { cards: 6, rounds: 10, time: 15 },
+};
+
+function initApp() {
+  const el = collectElements();
+  const state = {
+    mode: "taking", // 'taking' | 'making'
+    gameId: "cards",
+    difficulty: "custom",
+    numUnits: 4,
+    numRounds: 6,
+    timeLimit: 0,
+    showBalance: true,
+    marketEvents: false,
+
+    round: 0,
+    hand: [],
+    trueValue: 0,
+    estimate: 0,
+    lastEventShock: 0,
+    session: null,
+
+    fvAtQuote: 0,
+    currentQuote: { bid: 0, ask: 0 },
+    orderAmt: 1,
+    pendingFill: null,
+
+    lastBid: null,
+    lastAsk: null,
+  };
+
+  const ctx = { el, state, timerBar: createTimerBar(el.timerFill) };
+
+  buildGamePicker(ctx);
+  wireModeSwitch(ctx);
+  wireSettings(ctx);
+  wireTakingControls(ctx);
+  wireMakingControls(ctx);
+  wireResults(ctx);
+
+  syncCardsSliderBounds(ctx);
+}
+
+// ---------------------------------------------------------------
+// Element collection
+// ---------------------------------------------------------------
+function collectElements() {
+  return {
+    gamePicker: $("gamePicker"),
+    modeSwitch: $("modeSwitch"),
+    settingsScreen: $("settingsScreen"),
+    gameScreen: $("gameScreen"),
+    resultsScreen: $("resultsScreen"),
+    settingsTitle: $("settingsTitle"),
+    diffGrid: $("diffGrid"),
+    unitsLabel: $("unitsLabel"),
+    cardsSlider: $("cardsSlider"),
+    roundsSlider: $("roundsSlider"),
+    timeSlider: $("timeSlider"),
+    cardsVal: $("cardsVal"),
+    roundsVal: $("roundsVal"),
+    timeVal: $("timeVal"),
+    showBalance: $("showBalance"),
+    marketEvents: $("marketEvents"),
+    startBtn: $("startBtn"),
+
+    gameEyebrow: $("gameEyebrow"),
+    roundNum: $("roundNum"),
+    roundTotal: $("roundTotal"),
+    budgetBadge: $("budgetBadge"),
+    budgetVal: $("budgetVal"),
+    cardStrip: $("cardStrip"),
+    timerFill: $("timerFill"),
+
+    takingTrade: $("takingTrade"),
+    handContext: $("handContext"),
+    eventBanner: $("eventBanner"),
+    quoteBid: $("quoteBid"),
+    quoteAsk: $("quoteAsk"),
+    amountRow: $("amountRow"),
+    customAmt: $("customAmt"),
+    buyBtn: $("buyBtn"),
+    sellBtn: $("sellBtn"),
+    skipBtn: $("skipBtn"),
+
+    takingPnl: $("takingPnl"),
+    pnlContext: $("pnlContext"),
+    pnlInput: $("pnlInput"),
+    pnlSubmit: $("pnlSubmit"),
+    pnlFeedback: $("pnlFeedback"),
+
+    makingQuote: $("makingQuote"),
+    handContextMaking: $("handContextMaking"),
+    eventBannerMaking: $("eventBannerMaking"),
+    makingContext: $("makingContext"),
+    bidInput: $("bidInput"),
+    askInput: $("askInput"),
+    submitQuoteBtn: $("submitQuoteBtn"),
+    makingFeedback: $("makingFeedback"),
+
+    resultsTitle: $("resultsTitle"),
+    resultsSub: $("resultsSub"),
+    statGrid: $("statGrid"),
+    playAgainBtn: $("playAgainBtn"),
+  };
+}
+
+// ---------------------------------------------------------------
+// Game picker (Cards / Coin / Dice)
+// ---------------------------------------------------------------
+function buildGamePicker(ctx) {
+  const { el } = ctx;
+  el.gamePicker.innerHTML = "";
+  CATALOG.forEach((entry, i) => {
+    const btn = document.createElement("button");
+    btn.textContent = entry.randomizer.label;
+    btn.dataset.gameId = entry.randomizer.id;
+    if (i === 0) btn.classList.add("active");
+    el.gamePicker.appendChild(btn);
+  });
+  el.gamePicker.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-game-id]");
+    if (!btn) return;
+    if (el.gameScreen.classList.contains("hidden") === false) return; // no switching mid-round
+    ctx.state.gameId = btn.dataset.gameId;
+    [...el.gamePicker.children].forEach((b) => b.classList.toggle("active", b === btn));
+    syncCardsSliderBounds(ctx);
+  });
+}
+
+function syncCardsSliderBounds(ctx) {
+  const { el, state } = ctx;
+  const randomizer = getRandomizer(state.gameId);
+  el.cardsSlider.min = randomizer.minUnits;
+  el.cardsSlider.max = randomizer.maxUnits;
+  if (+el.cardsSlider.value < randomizer.minUnits) el.cardsSlider.value = randomizer.minUnits;
+  if (+el.cardsSlider.value > randomizer.maxUnits) el.cardsSlider.value = randomizer.maxUnits;
+  el.unitsLabel.firstElementChild.textContent = `Number of ${randomizer.unitLabel}`;
+  syncSliderLabels(el);
+}
+
+// ---------------------------------------------------------------
+// Mode switch (Taking / Making)
+// ---------------------------------------------------------------
+function wireModeSwitch(ctx) {
+  const { el, state } = ctx;
+  el.modeSwitch.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-mode]");
+    if (!btn) return;
+    if (el.gameScreen.classList.contains("hidden") === false) return;
+    state.mode = btn.dataset.mode;
+    [...el.modeSwitch.children].forEach((b) => b.classList.toggle("active", b === btn));
+    el.settingsTitle.textContent = state.mode === "taking" ? "Market Taking — Settings" : "Market Making — Settings";
+  });
+}
+
+// ---------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------
+function wireSettings(ctx) {
+  const { el, state } = ctx;
+
+  el.diffGrid.addEventListener("click", (e) => {
+    const opt = e.target.closest(".diff-option");
+    if (!opt) return;
+    [...el.diffGrid.children].forEach((o) => o.classList.toggle("active", o === opt));
+    state.difficulty = opt.dataset.diff;
+    if (state.difficulty !== "custom") {
+      const p = DIFF_PRESETS[state.difficulty];
+      el.cardsSlider.value = clampToSlider(el.cardsSlider, p.cards);
+      el.roundsSlider.value = p.rounds;
+      el.timeSlider.value = p.time;
+      syncSliderLabels(el);
+    }
+  });
+
+  function markCustom() {
+    state.difficulty = "custom";
+    [...el.diffGrid.children].forEach((o) => o.classList.toggle("active", o.dataset.diff === "custom"));
+  }
+
+  [el.cardsSlider, el.roundsSlider, el.timeSlider].forEach((slider) => {
+    slider.addEventListener("input", () => { syncSliderLabels(el); markCustom(); });
+  });
+
+  el.startBtn.addEventListener("click", () => startGame(ctx));
+}
+
+function clampToSlider(slider, value) {
+  return Math.min(+slider.max, Math.max(+slider.min, value));
+}
+
+function syncSliderLabels(el) {
+  el.cardsVal.textContent = el.cardsSlider.value;
+  el.roundsVal.textContent = el.roundsSlider.value;
+  const t = parseInt(el.timeSlider.value, 10);
+  el.timeVal.textContent = t === 0 ? "No limit" : t + "s";
+}
+
+// ---------------------------------------------------------------
+// Game lifecycle
+// ---------------------------------------------------------------
+function startGame(ctx) {
+  const { el, state } = ctx;
+  state.numUnits = parseInt(el.cardsSlider.value, 10);
+  state.numRounds = parseInt(el.roundsSlider.value, 10);
+  state.timeLimit = parseInt(el.timeSlider.value, 10);
+  state.showBalance = el.showBalance.checked;
+  state.marketEvents = el.marketEvents.checked;
+
+  state.round = 0;
+  state.session = createSession(500);
+  state.orderAmt = 1;
+  state.pendingFill = null;
+  state.lastBid = null;
+  state.lastAsk = null;
+
+  el.settingsScreen.classList.add("hidden");
+  el.resultsScreen.classList.add("hidden");
+  el.gameScreen.classList.remove("hidden");
+
+  el.roundTotal.textContent = state.numRounds;
+  el.gameEyebrow.textContent = state.mode === "taking" ? "MARKET TAKING" : "MARKET MAKING";
+  el.budgetBadge.classList.toggle("hidden", !state.showBalance);
+
+  nextRound(ctx);
+}
+
+function nextRound(ctx) {
+  const { el, state } = ctx;
+  state.round++;
+  if (state.round > state.numRounds) { endGame(ctx); return; }
+
+  el.roundNum.textContent = state.round;
+  updateBudgetBadge(ctx);
+
+  dealAndRenderHand(ctx);
+
+  if (state.mode === "taking") {
+    setupTakingTrade(ctx);
+  } else {
+    setupMakingQuote(ctx);
+  }
+}
+
+function endGame(ctx) {
+  const { el } = ctx;
+  el.gameScreen.classList.add("hidden");
+  el.resultsScreen.classList.remove("hidden");
+  renderResults(ctx);
+}
+
+function updateBudgetBadge(ctx) {
+  const { el, state } = ctx;
+  el.budgetVal.textContent = fmt(state.session.budget);
+  el.budgetBadge.classList.toggle("pos", state.session.budget > state.session.startBudget);
+  el.budgetBadge.classList.toggle("neg", state.session.budget < state.session.startBudget);
+}
+
+// ---------------------------------------------------------------
+// Dealing + rendering the hand
+// ---------------------------------------------------------------
+function dealAndRenderHand(ctx) {
+  const { state } = ctx;
+  const randomizer = getRandomizer(state.gameId);
+  const dealt = dealRound(randomizer, state.numUnits, rng);
+  state.hand = dealt.hand;
+
+  const shocked = applyMarketEvent(dealt.trueValue, {
+    enabled: state.marketEvents,
+    isFirstRound: state.round === 1,
+    rng,
+  });
+  state.trueValue = shocked.trueValue;
+  state.lastEventShock = shocked.shock;
+  state.estimate = round2(dealt.estimate + shocked.shock);
+
+  renderHand(ctx, randomizer);
+}
+
+function renderHand(ctx, randomizer) {
+  const { el, state } = ctx;
+  const renderer = rendererFor(state.gameId);
+  el.cardStrip.innerHTML = "";
+  state.hand.forEach((unit) => {
+    const c = document.createElement("div");
+    c.className = "card " + (unit.hidden ? "down" : "up flipping");
+    c.innerHTML = unit.hidden ? renderer.backHTML() : renderer.faceHTML(unit);
+    el.cardStrip.appendChild(c);
+    if (!unit.hidden) setTimeout(() => c.classList.remove("flipping"), 500);
+  });
+}
+
+// Flips every still-hidden unit face-up in both state and the DOM. Called
+// after the player has acted (traded, or submitted a quote) so they can see
+// exactly what the true value was — required for Taking mode, where the
+// player must state an exact P&L that depends on the hidden units' values.
+function revealHiddenCards(ctx) {
+  const { el, state } = ctx;
+  const renderer = rendererFor(state.gameId);
+  const cardEls = [...el.cardStrip.children];
+  state.hand.forEach((unit, i) => {
+    if (!unit.hidden) return;
+    unit.hidden = false;
+    const c = cardEls[i];
+    if (!c) return;
+    c.classList.remove("down");
+    c.classList.add("up", "flipping");
+    c.innerHTML = renderer.faceHTML(unit);
+    setTimeout(() => c.classList.remove("flipping"), 500);
+  });
+}
+
+function handContextText(state, randomizer) {
+  const hiddenCount = state.hand.filter((u) => u.hidden).length;
+  const revealedCount = state.numUnits - hiddenCount;
+  const revealedSum = state.hand.filter((u) => !u.hidden).reduce((s, u) => s + u.value, 0);
+  return `${revealedCount} revealed (sum ${revealedSum}), ${hiddenCount} hidden `
+    + `(unknown — ${hiddenCount}× EV≈${randomizer.evPerUnit} each).`;
+}
+
+function showEventBanner(bannerEl, state) {
+  if (state.marketEvents && state.lastEventShock) {
+    const dir = state.lastEventShock > 0 ? "up" : "down";
+    bannerEl.textContent = `⚡ Market event: fair value jumped ${dir} ${fmt(Math.abs(state.lastEventShock))}.`;
+    bannerEl.classList.remove("hidden");
+  } else {
+    bannerEl.classList.add("hidden");
+  }
+}
+
+// ---------------------------------------------------------------
+// MARKET TAKING MODE
+// ---------------------------------------------------------------
+function setupTakingTrade(ctx) {
+  const { el, state, timerBar } = ctx;
+  el.takingTrade.classList.remove("hidden");
+  el.takingPnl.classList.add("hidden");
+
+  const randomizer = getRandomizer(state.gameId);
+  state.currentQuote = quoteAround(state.trueValue, rng);
+  state.fvAtQuote = state.trueValue;
+
+  el.handContext.textContent = handContextText(state, randomizer);
+  el.quoteBid.textContent = fmt(state.currentQuote.bid);
+  el.quoteAsk.textContent = fmt(state.currentQuote.ask);
+  showEventBanner(el.eventBanner, state);
+
+  state.orderAmt = 1;
+  [...el.amountRow.querySelectorAll(".amount-pill[data-amt]")].forEach((p) =>
+    p.classList.toggle("active", p.dataset.amt === "1")
+  );
+  el.customAmt.value = "";
+
+  timerBar.start(state.timeLimit, () => tradeAction(ctx, "skip"));
+}
+
+function wireTakingControls(ctx) {
+  const { el, state } = ctx;
+
+  el.amountRow.addEventListener("click", (e) => {
+    const pill = e.target.closest(".amount-pill[data-amt]");
+    if (!pill) return;
+    state.orderAmt = parseInt(pill.dataset.amt, 10);
+    [...el.amountRow.querySelectorAll(".amount-pill[data-amt]")].forEach((p) => p.classList.toggle("active", p === pill));
+    el.customAmt.value = "";
+  });
+  el.customAmt.addEventListener("input", () => {
+    const v = parseInt(el.customAmt.value, 10);
+    if (v > 0) {
+      state.orderAmt = v;
+      [...el.amountRow.querySelectorAll(".amount-pill[data-amt]")].forEach((p) => p.classList.remove("active"));
+    }
+  });
+
+  el.buyBtn.addEventListener("click", () => tradeAction(ctx, "buy"));
+  el.sellBtn.addEventListener("click", () => tradeAction(ctx, "sell"));
+  el.skipBtn.addEventListener("click", () => tradeAction(ctx, "skip"));
+
+  el.pnlSubmit.addEventListener("click", () => submitPnl(ctx));
+  el.pnlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitPnl(ctx); });
+}
+
+function tradeAction(ctx, side) {
+  const { state, timerBar } = ctx;
+  timerBar.clear();
+  if (side === "skip") {
+    state.session.history.push({ round: state.round, side: "skip", amt: 0, price: null, pnlCorrect: true, pnlGiven: 0, pnlActual: 0 });
+    afterTakingStep(ctx);
+    return;
+  }
+  const amt = state.orderAmt;
+  const price = side === "buy" ? state.currentQuote.ask : state.currentQuote.bid;
+  recordFill(ctx, side, amt, price);
+}
+
+function recordFill(ctx, side, amt, price) {
+  const { el, state, timerBar } = ctx;
+  state.pendingFill = { side, amt, price, fvAtFill: state.fvAtQuote };
+  revealHiddenCards(ctx);
+  el.takingTrade.classList.add("hidden");
+  el.takingPnl.classList.remove("hidden");
+  el.pnlContext.textContent = `You ${side === "buy" ? "bought" : "sold"} ${amt} unit${amt === 1 ? "" : "s"} `
+    + `at ${fmt(price)}. Revealed true value: ${fmt(state.fvAtQuote)}.`;
+  el.pnlInput.value = "";
+  el.pnlFeedback.textContent = "";
+  el.pnlFeedback.className = "fill-log";
+  el.pnlInput.focus();
+
+  timerBar.start(state.timeLimit, () => finishPnlStep(ctx, null));
+}
+
+function submitPnl(ctx) {
+  const { el } = ctx;
+  const given = parseFloat(el.pnlInput.value);
+  if (isNaN(given)) { el.pnlInput.focus(); return; }
+  finishPnlStep(ctx, given);
+}
+
+function finishPnlStep(ctx, given) {
+  const { el, state, timerBar } = ctx;
+  timerBar.clear();
+  const f = state.pendingFill;
+  const actual = f ? takingPnl(f) : 0;
+  const correct = given != null && Math.abs(given - actual) < 0.01;
+
+  applyPnl(state.session, actual);
+
+  state.session.history.push({
+    round: state.round, side: f ? f.side : "skip", amt: f ? f.amt : 0,
+    price: f ? f.price : null, pnlGiven: given, pnlActual: actual, pnlCorrect: correct,
+    timedOut: given == null,
+  });
+
+  el.pnlFeedback.className = "fill-log " + (correct ? "pos" : "neg");
+  el.pnlFeedback.textContent = correct ? "Correct!" : `Actual P&L was ${fmt(actual)}.`;
+
+  state.pendingFill = null;
+  setTimeout(() => afterTakingStep(ctx), correct ? 500 : 1400);
+}
+
+function afterTakingStep(ctx) {
+  updateBudgetBadge(ctx);
+  nextRound(ctx);
+}
+
+// ---------------------------------------------------------------
+// MARKET MAKING MODE
+// ---------------------------------------------------------------
+function setupMakingQuote(ctx) {
+  const { el, state, timerBar } = ctx;
+  el.makingQuote.classList.remove("hidden");
+  const randomizer = getRandomizer(state.gameId);
+  const spreadHint = state.round === 1
+    ? "Set your two-way market for this instrument."
+    : `Position: ${state.session.position >= 0 ? "+" : ""}${state.session.position} units.`;
+  el.makingContext.textContent = spreadHint;
+  el.handContextMaking.textContent = handContextText(state, randomizer);
+  showEventBanner(el.eventBannerMaking, state);
+  el.bidInput.value = "";
+  el.askInput.value = "";
+  el.makingFeedback.textContent = "";
+  el.makingFeedback.className = "fill-log";
+  el.bidInput.focus();
+
+  timerBar.start(state.timeLimit, () => skipMakingRound(ctx));
+}
+
+function skipMakingRound(ctx) {
+  const { el, state } = ctx;
+  revealHiddenCards(ctx);
+  state.session.history.push({ round: state.round, bid: null, ask: null, fillSide: "none", pnl: 0, timedOut: true });
+  el.makingFeedback.className = "fill-log neg";
+  el.makingFeedback.textContent = "Time's up — no quote submitted.";
+  setTimeout(() => {
+    updateBudgetBadge(ctx);
+    nextRound(ctx);
+  }, 900);
+}
+
+function wireMakingControls(ctx) {
+  const { el } = ctx;
+  el.submitQuoteBtn.addEventListener("click", () => submitQuote(ctx));
+  el.askInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitQuote(ctx); });
+  el.bidInput.addEventListener("keydown", (e) => { if (e.key === "Enter") el.askInput.focus(); });
+}
+
+function submitQuote(ctx) {
+  const { el, state, timerBar } = ctx;
+  timerBar.clear();
+  const bid = parseFloat(el.bidInput.value);
+  const ask = parseFloat(el.askInput.value);
+
+  if (isNaN(bid) || isNaN(ask) || bid >= ask) {
+    el.makingFeedback.className = "fill-log neg";
+    el.makingFeedback.textContent = "Bid must be less than ask.";
+    return;
+  }
+
+  revealHiddenCards(ctx);
+  const fv = state.trueValue;
+  const spread = ask - bid;
+  state.session.spreadSum += spread;
+
+  const lastRecord = state.session.history[state.session.history.length - 1];
+  if (state.lastBid !== null) {
+    state.session.responsiveChecks++;
+    const responsive = isResponsiveMove({
+      prevBid: state.lastBid, prevAsk: state.lastAsk, bid, ask,
+      lastFillSide: lastRecord ? lastRecord.fillSide : "none",
+    });
+    if (responsive) state.session.responsiveHits++;
+  }
+  state.lastBid = bid;
+  state.lastAsk = ask;
+
+  const { fillSide, amt, pnl } = simulateCounterparty({ bid, ask, fv, rng });
+  if (fillSide === "hit_bid") state.session.position += amt;
+  if (fillSide === "lifted_ask") state.session.position -= amt;
+  if (fillSide !== "none") state.session.fills++;
+
+  applyPnl(state.session, pnl);
+  state.session.history.push({ round: state.round, bid, ask, fv, fillSide, pnl, spread, timedOut: false });
+
+  let logMsg = "No trade this round — quote held.";
+  if (fillSide === "hit_bid") logMsg = `Filled: counterparty sold ${amt} @ ${fmt(bid)} (your bid).`;
+  if (fillSide === "lifted_ask") logMsg = `Filled: counterparty bought ${amt} @ ${fmt(ask)} (your ask).`;
+
+  el.makingFeedback.className = "fill-log " + (pnl > 0 ? "pos" : pnl < 0 ? "neg" : "");
+  el.makingFeedback.textContent = logMsg + (fillSide !== "none" ? ` P&L: ${fmt(pnl)}` : "");
+
+  setTimeout(() => {
+    updateBudgetBadge(ctx);
+    nextRound(ctx);
+  }, fillSide !== "none" ? 900 : 500);
+}
+
+// ---------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------
+function wireResults(ctx) {
+  const { el } = ctx;
+  el.playAgainBtn.addEventListener("click", () => {
+    el.resultsScreen.classList.add("hidden");
+    el.settingsScreen.classList.remove("hidden");
+  });
+}
+
+function renderResults(ctx) {
+  const { el, state } = ctx;
+  const randomizer = getRandomizer(state.gameId);
+  el.resultsTitle.textContent = state.mode === "taking" ? "Market Taking — Complete" : "Market Making — Complete";
+  el.resultsSub.textContent = `${state.numRounds} rounds · ${randomizer.label}, ${state.numUnits}/hand, fresh deal each round`;
+
+  el.statGrid.innerHTML = "";
+
+  function stat(num, label, cls) {
+    const box = document.createElement("div");
+    box.className = "stat-box";
+    box.innerHTML = `<div class="num mono ${cls || ""}">${num}</div><div class="lbl">${label}</div>`;
+    el.statGrid.appendChild(box);
+  }
+
+  if (state.mode === "taking") {
+    const r = takingResults(state.session);
+    stat(fmt(r.netPnl), "Net P&L", r.netPnl > 0 ? "pos" : r.netPnl < 0 ? "neg" : "");
+    stat(r.accuracyPct + "%", "P&L Accuracy");
+    stat(r.trades, "Trades Made");
+  } else {
+    const r = makingResults(state.session);
+    stat(fmt(r.netPnl), "Net P&L", r.netPnl > 0 ? "pos" : r.netPnl < 0 ? "neg" : "");
+    stat(r.fills, "Fills");
+    stat(fmt(r.avgSpread), "Avg Spread");
+    stat(r.responsivenessPct + "%", "Responsiveness");
+  }
+}
+
+// ---------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------
+function fmt(n) {
+  if (n === null || n === undefined || isNaN(n)) return "--";
+  const r = Math.round(n * 100) / 100;
+  return (r >= 0 ? "" : "-") + Math.abs(r).toFixed(Math.abs(r % 1) < 0.001 ? 0 : 2);
+}
+
+
+  initApp();
+})();
+</script>
+</body>
+</html>

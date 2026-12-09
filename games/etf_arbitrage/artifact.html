@@ -1,0 +1,1764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ETF Arbitrage Game</title>
+<style>
+:root {
+  --ground: #f4ede4;
+  --paper: #ffffff;
+  --paper-alt: #efe8dc;
+  --ink: #211d18;
+  --ink-soft: #7a7266;
+  --ink-faint: #a89f8f;
+  --accent: #e0451f;
+  --accent-soft: #fbe0d5;
+  --good: #2f9e5b;
+  --good-soft: #dcf0e3;
+  --bad: #d1382a;
+  --bad-soft: #f8dbd6;
+  --border: #e6ddcf;
+  --shadow: rgba(33, 29, 24, 0.08);
+}
+
+:root:not([data-theme="light"]) {
+  @media (prefers-color-scheme: dark) {
+    --ground: #16140f;
+    --paper: #1f1c16;
+    --paper-alt: #262119;
+    --ink: #ede6d8;
+    --ink-soft: #a89f8f;
+    --ink-faint: #6e6656;
+    --accent: #ef5b32;
+    --accent-soft: #402318;
+    --good: #4bc47f;
+    --good-soft: #17301f;
+    --bad: #e2685a;
+    --bad-soft: #3a1f1a;
+    --border: #343025;
+    --shadow: rgba(0, 0, 0, 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #16140f;
+  --paper: #1f1c16;
+  --paper-alt: #262119;
+  --ink: #ede6d8;
+  --ink-soft: #a89f8f;
+  --ink-faint: #6e6656;
+  --accent: #ef5b32;
+  --accent-soft: #402318;
+  --good: #4bc47f;
+  --good-soft: #17301f;
+  --bad: #e2685a;
+  --bad-soft: #3a1f1a;
+  --border: #343025;
+  --shadow: rgba(0, 0, 0, 0.4);
+}
+
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+
+.serif { font-family: "system-serif", Iowan, Palatino, Georgia, "Times New Roman", serif; }
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+@font-face {
+  font-family: "system-serif";
+  src: local("Iowan Old Style"), local("Palatino Linotype"), local("Palatino"), local("Georgia");
+}
+
+
+body {
+  margin: 0;
+  background: var(--ground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  min-height: 100vh;
+  padding: 40px 24px 60px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+
+.app { max-width: 1060px; margin: 0 auto; }
+.hidden { display: none !important; }
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  margin-bottom: 18px;
+}
+
+.page-header { margin-bottom: 26px; max-width: 640px; }
+.eyebrow {
+  color: var(--accent);
+  font-size: 11.5px;
+  letter-spacing: 0.22em;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.page-header h1 {
+  font-family: "system-serif", Iowan, Palatino, Georgia, serif;
+  font-weight: 500;
+  font-size: 34px;
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+.page-header p {
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.55;
+  margin: 0;
+  max-width: 58ch;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) 1fr;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 780px) {
+  .two-col { grid-template-columns: 1fr; }
+}
+
+.stack { display: flex; flex-direction: column; gap: 20px; }
+
+.footer-note {
+  text-align: center;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  margin-top: 20px;
+  letter-spacing: 0.02em;
+}
+kbd {
+  background: var(--paper-alt);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  border: 1px solid var(--border);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+
+/* ---------- Generic panel ---------- */
+.panel {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 10px 28px var(--shadow);
+  padding: 28px;
+}
+.panel h2 {
+  font-family: "system-serif", Iowan, Palatino, Georgia, serif;
+  font-weight: 500;
+  font-size: 21px;
+  margin: 0 0 20px;
+}
+
+/* ---------- Settings form ---------- */
+.field-label {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--ink-faint);
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+}
+.field-label .val { color: var(--accent); font-weight: 700; letter-spacing: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: none; }
+
+.diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 22px; }
+.diff-option {
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14.5px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.diff-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.radio-dot { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--ink-faint); flex-shrink: 0; position: relative; }
+.diff-option.active .radio-dot { border-color: var(--accent); }
+.diff-option.active .radio-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
+
+.slider-row { margin-bottom: 22px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); height: 4px; }
+
+.toggle-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-size: 14.5px; color: var(--ink); cursor: pointer; }
+.toggle-row input { accent-color: var(--accent); width: 17px; height: 17px; }
+
+.start-btn {
+  width: 100%;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 999px;
+  padding: 16px 0;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.start-btn:hover { filter: brightness(0.94); }
+.start-btn.secondary { background: var(--paper-alt); color: var(--ink); }
+
+/* ---------- Stats panel ---------- */
+.stat-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px; }
+.stat-tile { background: var(--paper-alt); border-radius: 14px; padding: 16px; }
+.stat-tile .lbl { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint); font-weight: 700; margin-bottom: 6px; }
+.stat-tile .num { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 21px; font-weight: 700; }
+.stat-tile .num.good { color: var(--good); }
+.stat-tile .num.bad { color: var(--bad); }
+.empty-state { color: var(--ink-faint); font-size: 13.5px; padding: 10px 2px 4px; }
+
+/* ---------- Round header ---------- */
+.round-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.round-header .left { display: flex; align-items: center; gap: 16px; }
+.round-title { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-size: 20px; font-weight: 500; }
+.pnl-readout { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 15px; font-weight: 700; }
+.pnl-readout.good { color: var(--good); }
+.pnl-readout.bad { color: var(--bad); }
+.round-header .right { display: flex; align-items: center; gap: 14px; }
+.quit-link { color: var(--ink-faint); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; border: none; background: none; font-weight: 600; }
+
+.timer-track { height: 4px; background: var(--paper-alt); border-radius: 2px; overflow: hidden; margin-bottom: 18px; }
+.timer-fill { height: 100%; background: var(--accent); transition: width 0.3s linear; }
+.timer-fill.urgent { background: var(--bad); }
+
+/* ---------- Event banner ---------- */
+.event-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.event-banner.bullish { background: var(--good-soft); color: var(--good); }
+.event-banner.bearish { background: var(--bad-soft); color: var(--bad); }
+.event-banner .arrow { font-size: 15px; }
+
+/* ---------- Basket table ---------- */
+.basket-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+.basket-table th {
+  text-align: right;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-weight: 700;
+  padding: 0 8px 8px;
+  border-bottom: 1.5px solid var(--border);
+}
+.basket-table th:first-child, .basket-table td:first-child { text-align: left; }
+.basket-table td {
+  padding: 10px 8px;
+  font-size: 14px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.basket-table td.ticker { font-family: inherit; font-weight: 700; }
+.basket-table td.change.good { color: var(--good); }
+.basket-table td.change.bad { color: var(--bad); }
+.basket-table tbody tr:last-child td { border-bottom: none; }
+
+.nav-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 0; }
+.nav-label { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); font-weight: 700; }
+.nav-pill {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 700;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--paper-alt);
+}
+.nav-pill.masked { color: transparent; text-shadow: 0 0 12px var(--ink-faint); user-select: none; background: var(--paper-alt); }
+.nav-pill.revealed { color: var(--ink); background: var(--accent-soft); border: 1.5px solid var(--accent); }
+
+/* ---------- Quote block ---------- */
+.quote-block {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--paper-alt);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 18px 0;
+}
+.quote-side .lbl { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint); font-weight: 700; margin-bottom: 4px; }
+.quote-side .val { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 22px; font-weight: 700; }
+.quote-side.bid .val { color: var(--bad); }
+.quote-side.ask .val { color: var(--good); }
+.quote-note { font-size: 11.5px; color: var(--ink-faint); text-align: right; }
+
+/* ---------- Trade controls ---------- */
+.units-row { margin-bottom: 16px; }
+.action-row { display: flex; gap: 10px; }
+.action-btn {
+  flex: 1;
+  border-radius: 12px;
+  padding: 15px 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1.5px solid var(--border);
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.action-btn.buy { border-color: var(--good); color: var(--good); }
+.action-btn.buy:hover { background: var(--good-soft); }
+.action-btn.sell { border-color: var(--bad); color: var(--bad); }
+.action-btn.sell:hover { background: var(--bad-soft); }
+.action-btn.skip:hover { background: var(--paper-alt); }
+.action-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* ---------- Opponent panel ---------- */
+.opponent-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper-alt);
+  margin-bottom: 8px;
+  transition: transform 0.25s ease;
+}
+.opponent-card:last-child { margin-bottom: 0; }
+.opponent-card .who { display: flex; align-items: center; gap: 10px; }
+.opponent-card .name { font-weight: 700; font-size: 14px; }
+.opponent-card .status { font-size: 11.5px; color: var(--ink-faint); }
+.opponent-card .pnl { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 700; font-size: 14px; }
+.opponent-card .pnl.good { color: var(--good); }
+.opponent-card .pnl.bad { color: var(--bad); }
+.opponent-card .delta { font-size: 11.5px; margin-left: 6px; font-weight: 600; }
+.opponent-card .delta.good { color: var(--good); }
+.opponent-card .delta.bad { color: var(--bad); }
+.spinner {
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+  display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.checkmark { color: var(--good); font-weight: 700; }
+
+/* ---------- Result screens ---------- */
+.summary-hero { text-align: center; padding: 12px 0 22px; }
+.summary-hero .status-tag { color: var(--accent); font-size: 11.5px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 700; margin-bottom: 10px; }
+.summary-hero h2 { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-weight: 500; font-size: 22px; margin: 0 0 12px; }
+.summary-hero .big-pnl { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 46px; font-weight: 700; line-height: 1; }
+.summary-hero .big-pnl.good { color: var(--good); }
+.summary-hero .big-pnl.bad { color: var(--bad); }
+.summary-hero .sub { color: var(--ink-faint); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; margin-top: 8px; font-weight: 700; }
+.summary-actions { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
+.summary-actions .start-btn { width: auto; padding: 13px 28px; }
+
+.ranking-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--paper-alt);
+  margin-bottom: 8px;
+}
+.ranking-row:last-child { margin-bottom: 0; }
+.ranking-row.you { background: var(--accent-soft); border: 1.5px solid var(--accent); }
+.ranking-row .left { display: flex; align-items: center; gap: 12px; }
+.rank-badge {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  flex-shrink: 0;
+}
+.ranking-row .rname { font-weight: 700; font-size: 14.5px; }
+.ranking-row .rdesc { font-size: 12px; color: var(--ink-faint); }
+.ranking-row .rpnl { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 700; font-size: 15px; }
+.ranking-row .rpnl.good { color: var(--good); }
+.ranking-row .rpnl.bad { color: var(--bad); }
+
+.round-block { border-bottom: 1px solid var(--border); padding: 16px 0; }
+.round-block:last-child { border-bottom: none; }
+.round-block-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.round-block-header .rlabel { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-size: 15px; }
+.round-block-header .rtime { font-size: 12px; color: var(--ink-faint); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.round-block .rb-event { font-size: 12.5px; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.round-block .rb-event.bullish { background: var(--good-soft); color: var(--good); }
+.round-block .rb-event.bearish { background: var(--bad-soft); color: var(--bad); }
+.round-block .rb-figures { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 10px; gap: 20px; flex-wrap: wrap; }
+.round-block .rb-figures .grp { flex: 1; min-width: 140px; }
+.round-block .rb-figures .flabel { color: var(--ink-faint); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 3px; }
+.round-block .rb-figures .fval { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 700; }
+.round-block .rb-trade {
+  background: var(--paper-alt);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+}
+.round-block .rb-trade.skip { color: var(--ink-faint); }
+.round-block .rb-trade .trow { display: flex; justify-content: space-between; align-items: center; }
+.round-block .rb-trade .tpnl { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 700; }
+.round-block .rb-trade .tpnl.good { color: var(--good); }
+.round-block .rb-trade .tpnl.bad { color: var(--bad); }
+.round-block .rb-trade .tnote { font-size: 11.5px; color: var(--ink-faint); margin-top: 6px; }
+
+/* ---------- Countdown interstitial ---------- */
+.countdown-screen { text-align: center; padding: 100px 20px; }
+.countdown-screen .msg { font-family: "system-serif", Iowan, Palatino, Georgia, serif; font-size: 26px; margin-bottom: 8px; }
+.countdown-screen .meta { color: var(--ink-faint); font-size: 13px; }
+
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ===================== SETTINGS SCREEN ===================== -->
+  <div id="settingsScreen">
+    <div class="page-header">
+      <div class="eyebrow">Arbitrage</div>
+      <h1 class="serif">ETF Arbitrage Game</h1>
+      <p>Calculate NAV from weighted stock baskets, spot mispricings between ETF bid/ask prices, and race three AI traders to the edge.</p>
+    </div>
+
+    <div class="two-col">
+      <div class="panel">
+        <h2>Settings</h2>
+        <div class="field-label">Game Difficulty</div>
+        <div class="diff-grid" id="diffGrid">
+          <div class="diff-option" data-diff="easy"><span class="radio-dot"></span>Easy</div>
+          <div class="diff-option" data-diff="medium"><span class="radio-dot"></span>Medium</div>
+          <div class="diff-option" data-diff="hard"><span class="radio-dot"></span>Hard</div>
+          <div class="diff-option active" data-diff="custom"><span class="radio-dot"></span>Custom</div>
+        </div>
+
+        <div id="customControls">
+          <div class="slider-row">
+            <div class="field-label"><span>Number of Rounds</span><span class="val" id="roundsVal">6</span></div>
+            <input type="range" id="roundsSlider" min="3" max="12" value="6">
+          </div>
+          <div class="slider-row">
+            <div class="field-label"><span>Time per Round</span><span class="val" id="timeVal">20s</span></div>
+            <input type="range" id="timeSlider" min="10" max="60" value="20">
+          </div>
+          <label class="toggle-row"><input type="checkbox" id="marketEventsToggle"> Enable market events</label>
+        </div>
+
+        <button class="start-btn" id="startBtn">Start Game</button>
+      </div>
+
+      <div class="stack">
+        <div class="panel">
+          <h2>Statistics</h2>
+          <div class="stat-tiles">
+            <div class="stat-tile"><div class="lbl">Sessions</div><div class="num" id="statsSessions">0</div></div>
+            <div class="stat-tile"><div class="lbl">Best Session</div><div class="num" id="statsBest">--</div></div>
+            <div class="stat-tile"><div class="lbl">Latest</div><div class="num" id="statsLatest">--</div></div>
+          </div>
+          <div id="statsChart"></div>
+        </div>
+
+        <div class="panel">
+          <h2>How to Play</h2>
+          <p style="color:var(--ink-soft); font-size: 13.5px; line-height: 1.6; margin: 0 0 14px;">
+            NAV (Net Asset Value) is the fair value of the ETF: the sum of each stock's weight times its price.
+            The ETF itself trades at a bid/ask that's sometimes mispriced relative to NAV — that gap is your edge.
+          </p>
+          <div class="basket-table-wrap" style="overflow-x:auto;">
+            <table class="basket-table" style="margin-bottom: 10px;">
+              <thead><tr><th>Ticker</th><th>Weight</th><th>Price</th><th>W×P</th></tr></thead>
+              <tbody>
+                <tr><td class="ticker">AAPL</td><td>0.25</td><td>$200.00</td><td>$50.00</td></tr>
+                <tr><td class="ticker">MSFT</td><td>0.25</td><td>$400.00</td><td>$100.00</td></tr>
+                <tr><td class="ticker">GOOGL</td><td>0.25</td><td>$150.00</td><td>$37.50</td></tr>
+                <tr><td class="ticker">AMZN</td><td>0.25</td><td>$200.00</td><td>$50.00</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mono" style="font-size: 13px; margin: 0 0 10px;">NAV = $237.50</p>
+          <p style="color:var(--ink-soft); font-size: 13.5px; margin: 0 0 10px;">
+            ETF bid $233.20 / ask $233.40 → NAV &gt; ask → underpriced → <b style="color:var(--ink)">Buy</b>
+          </p>
+          <p style="color:var(--ink-soft); font-size: 13.5px; line-height: 1.7; margin: 0;">
+            Buy 10 units at ask $233.40: gross = ($237.50 − $233.40) × 10 = <span class="mono good-text" style="color:var(--good)">+$41.00</span>,
+            minus $10 fee = +$31.00, plus 20% speed bonus for trading first = <span class="mono" style="color:var(--good)">+$37.20 net</span>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== COUNTDOWN INTERSTITIAL ===================== -->
+  <div id="countdownScreen" class="hidden">
+    <div class="countdown-screen">
+      <div class="msg serif">Get ready…</div>
+      <div class="meta mono" id="countdownRoundInfo">Round 1 of 6 · 20s per round</div>
+    </div>
+  </div>
+
+  <!-- ===================== ROUND SCREEN ===================== -->
+  <div id="roundScreen" class="hidden">
+    <div class="round-header">
+      <div class="left">
+        <div>
+          <div class="eyebrow" style="margin-bottom:2px;">Round <span id="roundNum">1</span> of <span id="roundTotal">6</span></div>
+          <div class="round-title">Your P&L <span class="pnl-readout mono" id="pnlReadout">+$0.00</span></div>
+        </div>
+      </div>
+      <div class="right">
+        <button class="quit-link" id="quitBtn">Quit</button>
+      </div>
+    </div>
+
+    <div class="timer-track"><div class="timer-fill" id="timerFill" style="width:100%"></div></div>
+
+    <div class="event-banner hidden" id="eventBanner"></div>
+    <div id="roundStatusLine" style="color:var(--ink-faint); font-size: 12.5px; margin-bottom: 12px;"></div>
+
+    <div class="two-col">
+      <div class="stack">
+        <div class="panel">
+          <div style="overflow-x:auto;">
+            <table class="basket-table">
+              <thead>
+                <tr><th>Ticker</th><th>Price</th><th>Change</th><th>%</th><th>Weight</th><th>W×P</th></tr>
+              </thead>
+              <tbody id="basketBody"></tbody>
+            </table>
+          </div>
+          <div class="nav-row">
+            <span class="nav-label">NAV</span>
+            <span class="nav-pill mono masked" id="navPill">$0.00</span>
+          </div>
+
+          <div class="quote-block">
+            <div class="quote-side bid"><div class="lbl">ETF Bid</div><div class="val" id="quoteBid">$0.00</div></div>
+            <div class="quote-side ask"><div class="lbl">ETF Ask</div><div class="val" id="quoteAsk">$0.00</div></div>
+            <div class="quote-note">Transaction cost:<br>$10 per trade</div>
+          </div>
+
+          <div id="tradeControls">
+            <div class="units-row">
+              <div class="field-label"><span>Units</span><span class="val" id="unitsVal">5</span></div>
+              <input type="range" id="unitsSlider" min="1" max="20" value="5">
+            </div>
+            <div class="action-row">
+              <button class="action-btn buy" id="buyBtn">Buy ↗</button>
+              <button class="action-btn sell" id="sellBtn">Sell ↘</button>
+              <button class="action-btn skip" id="skipBtn">Skip ⏭</button>
+            </div>
+          </div>
+
+          <div id="resultPanel" class="hidden" style="text-align:center; padding-top: 8px;">
+            <button class="start-btn" id="nextBtn">Next</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Opponents</h2>
+        <div id="opponentList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SUMMARY SCREEN ===================== -->
+  <div id="summaryScreen" class="hidden">
+    <div class="panel">
+      <div class="summary-hero">
+        <div class="status-tag">Market Closed</div>
+        <h2 class="serif">ETF Arbitrage Game</h2>
+        <div class="big-pnl mono" id="summaryPnl">+$0.00</div>
+        <div class="sub" id="summarySub">Realized P&L · Finished 1st</div>
+      </div>
+      <div class="stat-tiles">
+        <div class="stat-tile"><div class="lbl">Correct Trades</div><div class="num" id="statCorrect">0/0</div></div>
+        <div class="stat-tile"><div class="lbl">Avg Speed</div><div class="num" id="statSpeed">0s</div></div>
+        <div class="stat-tile"><div class="lbl">Skipped</div><div class="num" id="statSkipped">0</div></div>
+        <div class="stat-tile"><div class="lbl">Place</div><div class="num" id="statPlace">1st</div></div>
+      </div>
+      <div class="summary-actions">
+        <button class="start-btn" id="playAgainBtn">Play Again</button>
+        <button class="start-btn secondary" id="changeSettingsBtn">Change Settings</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <h2>Final Rankings</h2>
+      <div id="rankingsList"></div>
+    </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <h2>Round-by-Round Breakdown</h2>
+      <div id="roundBreakdown"></div>
+    </div>
+  </div>
+
+</div>
+
+
+
+<script>
+(function () {
+  "use strict";
+
+// ---- engine/basket.js ----
+// Basket generation: a fixed set of tickers/weights/prices chosen once per
+// session, plus per-round price evolution (random walk + optional market
+// events) and NAV/bid-ask derivation. Pure logic, no DOM — takes an explicit
+// rng (zero-arg () => float in [0,1)) so it's reproducible under test.
+
+const BASKET_TEMPLATES = [
+  {
+    name: "Financials",
+    stocks: [
+      { ticker: "JPM", basePrice: 210 },
+      { ticker: "BAC", basePrice: 40 },
+      { ticker: "GS", basePrice: 480 },
+    ],
+  },
+  {
+    name: "Big Tech",
+    stocks: [
+      { ticker: "AAPL", basePrice: 200 },
+      { ticker: "MSFT", basePrice: 400 },
+      { ticker: "GOOGL", basePrice: 150 },
+      { ticker: "AMZN", basePrice: 200 },
+    ],
+  },
+  {
+    name: "Energy & Industrials",
+    stocks: [
+      { ticker: "XOM", basePrice: 115 },
+      { ticker: "CVX", basePrice: 160 },
+      { ticker: "CAT", basePrice: 350 },
+      { ticker: "BA", basePrice: 180 },
+      { ticker: "HON", basePrice: 210 },
+    ],
+  },
+  {
+    name: "Broad Market",
+    stocks: [
+      { ticker: "AAPL", basePrice: 200 },
+      { ticker: "JPM", basePrice: 210 },
+      { ticker: "XOM", basePrice: 115 },
+      { ticker: "UNH", basePrice: 520 },
+      { ticker: "HD", basePrice: 380 },
+      { ticker: "PG", basePrice: 165 },
+    ],
+  },
+];
+
+const HEADLINES = {
+  bullish: [
+    "Strong jobs report beats expectations by 50K",
+    "Holiday retail sales shatter records",
+    "Fed signals rate cuts sooner than expected",
+    "Chip demand surges on AI infrastructure buildout",
+    "Consumer confidence index jumps to 2-year high",
+  ],
+  bearish: [
+    "Treasury yields hit 3-month high on inflation data",
+    "Consumer confidence index drops to 6-month low",
+    "Consumer credit delinquencies hit 10-year high",
+    "Manufacturing PMI signals contraction",
+    "Oil prices spike on supply concerns",
+  ],
+};
+
+/** Weights that sum to exactly 1.0, randomized a bit per session. */
+function randomWeights(n, rng) {
+  const raw = Array.from({ length: n }, () => 0.6 + rng() * 0.8); // avoid near-zero weights
+  const sum = raw.reduce((a, b) => a + b, 0);
+  const weights = raw.map((w) => w / sum);
+  // Fix any floating-point drift so it sums to exactly 1.0.
+  const drift = 1 - weights.reduce((a, b) => a + b, 0);
+  weights[weights.length - 1] += drift;
+  return weights;
+}
+
+/**
+ * Picks a basket template and assigns randomized weights for a new session.
+ * When `targetStockCount` is given, picks among templates with that exact
+ * stock count (falling back to the closest count if none match exactly);
+ * `templateIndex` overrides selection entirely (used by tests).
+ */
+function createBasket(rng, templateIndex = null, targetStockCount = null) {
+  let template;
+  if (templateIndex != null) {
+    template = BASKET_TEMPLATES[templateIndex];
+  } else if (targetStockCount != null) {
+    const exact = BASKET_TEMPLATES.filter((t) => t.stocks.length === targetStockCount);
+    const pool = exact.length
+      ? exact
+      : [BASKET_TEMPLATES.reduce((closest, t) =>
+          Math.abs(t.stocks.length - targetStockCount) < Math.abs(closest.stocks.length - targetStockCount) ? t : closest
+        )];
+    template = pool[Math.floor(rng() * pool.length)];
+  } else {
+    template = BASKET_TEMPLATES[Math.floor(rng() * BASKET_TEMPLATES.length)];
+  }
+  const weights = randomWeights(template.stocks.length, rng);
+  return {
+    name: template.name,
+    stocks: template.stocks.map((s, i) => ({
+      ticker: s.ticker,
+      weight: weights[i],
+      price: s.basePrice,
+    })),
+  };
+}
+
+/**
+ * Evolves each stock's price by a small random walk. `eventEnabled` may
+ * trigger a headline that nudges one stock further in one direction.
+ * Returns { stocks, event } — event is null when none fired this round.
+ */
+function evolvePrices(stocks, { eventEnabled, rng }) {
+  let event = null;
+  const eventTicker = eventEnabled && rng() < 0.35
+    ? stocks[Math.floor(rng() * stocks.length)].ticker
+    : null;
+  const eventBullish = rng() < 0.5;
+
+  const nextStocks = stocks.map((s) => {
+    let pctMove = (rng() - 0.5) * 2 * 0.03; // ±3% base random walk (up to ±0.5–3% per spec, this centers the range)
+    pctMove = 0.005 * Math.sign(pctMove || 1) + pctMove * 0.85; // keep magnitude in roughly [0.5%, 3%]
+
+    if (s.ticker === eventTicker) {
+      pctMove += eventBullish ? 0.015 + rng() * 0.02 : -(0.015 + rng() * 0.02);
+    }
+
+    const price = round2(s.price * (1 + pctMove));
+    return { ...s, price };
+  });
+
+  if (eventTicker) {
+    const pool = eventBullish ? HEADLINES.bullish : HEADLINES.bearish;
+    event = { headline: pool[Math.floor(rng() * pool.length)], bullish: eventBullish, ticker: eventTicker };
+  }
+
+  return { stocks: nextStocks, event };
+}
+
+function computeNav(stocks) {
+  return round2(stocks.reduce((sum, s) => sum + s.weight * s.price, 0));
+}
+
+/**
+ * Derives the ETF's bid/ask from NAV: a random mispricing offset (magnitude
+ * set by `mispricingPct`) shifts the center away from NAV, then a small
+ * fixed spread splits bid below / ask above that center.
+ */
+function deriveQuote(nav, { mispricingPct, spreadPct, rng }) {
+  const offsetSign = rng() < 0.5 ? -1 : 1;
+  const offset = nav * mispricingPct * (0.4 + rng() * 0.6) * offsetSign;
+  const center = nav + offset;
+  const halfSpread = center * spreadPct * 0.5;
+  return {
+    bid: round2(center - halfSpread),
+    ask: round2(center + halfSpread),
+  };
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+
+// ---- engine/difficulty.js ----
+// Difficulty presets. mispricingPct is the magnitude of NAV-vs-quote offset
+// (bigger = easier to spot); aiSharpness scales AI accuracy/reaction speed.
+
+const DIFFICULTIES = {
+  easy: {
+    label: "Easy",
+    numStocks: 3,
+    mispricingPct: 0.03,   // ~3% of NAV — wide, easy-to-spot gaps
+    spreadPct: 0.0015,
+    timePerRound: 40,
+    rounds: 6,
+    aiSharpness: 0.4, // lower = slower/noisier AI
+  },
+  medium: {
+    label: "Medium",
+    numStocks: 4,
+    mispricingPct: 0.018,
+    spreadPct: 0.001,
+    timePerRound: 30,
+    rounds: 6,
+    aiSharpness: 0.65,
+  },
+  hard: {
+    label: "Hard",
+    numStocks: 5,
+    mispricingPct: 0.009,  // subtler gaps
+    spreadPct: 0.0008,
+    timePerRound: 19,
+    rounds: 8,
+    aiSharpness: 0.9, // sharper, faster AI
+  },
+};
+
+function customDifficulty({ rounds, timePerRound, marketEvents }) {
+  return {
+    label: "Custom",
+    numStocks: 4,
+    mispricingPct: 0.018,
+    spreadPct: 0.001,
+    timePerRound,
+    rounds,
+    aiSharpness: 0.65,
+    marketEvents,
+  };
+}
+
+function resolveDifficulty(key, customOpts) {
+  if (key === "custom") return customDifficulty(customOpts);
+  const preset = DIFFICULTIES[key];
+  return { ...preset, marketEvents: !!customOpts?.marketEvents };
+}
+
+
+// ---- engine/scoring.js ----
+// Round scoring — implements the spec's rules exactly. Pure logic, no DOM.
+
+
+const TRANSACTION_COST = 10;
+const SPEED_BONUS_MULT = 1.2;
+
+/**
+ * Gross P&L for a single trade, before transaction cost or speed bonus.
+ * side: "buy" | "sell". Buy fills at ask, Sell fills at bid.
+ */
+function grossPnl({ side, nav, bid, ask, units }) {
+  if (side === "buy") return round2((nav - ask) * units);
+  if (side === "sell") return round2((bid - nav) * units);
+  throw new Error(`grossPnl: unknown side "${side}"`);
+}
+
+/**
+ * Full net P&L for a non-skip trade. `isFirst` marks whether this
+ * participant was the first (across all 4) to submit a non-skip trade this
+ * round — the speed bonus is a single per-round race, not a per-trader
+ * threshold.
+ */
+function netPnl({ side, nav, bid, ask, units, isFirst }) {
+  const gross = grossPnl({ side, nav, bid, ask, units });
+  const netBeforeBonus = round2(gross - TRANSACTION_COST);
+  const net = isFirst ? round2(netBeforeBonus * SPEED_BONUS_MULT) : netBeforeBonus;
+  return { gross, netBeforeBonus, net };
+}
+
+/**
+ * Objectively correct action for a round, independent of unit size — the
+ * $10 flat fee is treated as if judged at 1 unit (an edge that wouldn't
+ * clear the fee even at the smallest possible trade is not worth taking).
+ *   Buy  correct iff (nav - ask) > 10
+ *   Sell correct iff (bid - nav) > 10
+ *   Skip correct otherwise
+ */
+function correctAction({ nav, bid, ask }) {
+  if (nav - ask > TRANSACTION_COST) return "buy";
+  if (bid - nav > TRANSACTION_COST) return "sell";
+  return "skip";
+}
+
+function isActionCorrect(action, { nav, bid, ask }) {
+  return action === correctAction({ nav, bid, ask });
+}
+
+/**
+ * Determines who (if anyone) gets the round's speed bonus: the participant
+ * with the smallest reactionTime among those who chose a non-skip action.
+ * `participants` is an array of { id, action, reactionTime }. Returns the id
+ * of the winner, or null if everyone skipped.
+ */
+function speedBonusWinner(participants) {
+  const traders = participants.filter((p) => p.action === "buy" || p.action === "sell");
+  if (traders.length === 0) return null;
+  return traders.reduce((fastest, p) => (p.reactionTime < fastest.reactionTime ? p : fastest)).id;
+}
+
+
+// ---- engine/aiTrader.js ----
+// Simulated AI opponents. Each has a fixed personality (accuracy, reaction
+// speed range, sizing) and decides independently each round using the same
+// scoring rules as the player, so the speed-bonus race and leaderboard feel
+// meaningful. Pure logic, no DOM/timers — reaction time is a number of
+// seconds the UI layer uses to schedule when the AI's decision "lands".
+
+const AI_PERSONALITIES = [
+  { id: "skyler", name: "Skyler", accuracy: 0.9, reactionRange: [2, 6], unitsRange: [8, 16] },
+  { id: "parker", name: "Parker", accuracy: 0.72, reactionRange: [4, 11], unitsRange: [4, 12] },
+  { id: "riley", name: "Riley", accuracy: 0.55, reactionRange: [6, 16], unitsRange: [3, 10] },
+];
+
+/**
+ * Decides one AI's action for a round. With probability `accuracy` it takes
+ * the objectively correct action (including a correct skip); otherwise it
+ * picks a plausible wrong move (trades when it should've skipped, skips
+ * when it should've traded, or trades the wrong direction).
+ */
+function decideAiAction(ai, { nav, bid, ask, correct }, rng) {
+  const takesCorrectAction = rng() < ai.accuracy;
+  let action = correct;
+
+  if (!takesCorrectAction) {
+    const alternatives = ["buy", "sell", "skip"].filter((a) => a !== correct);
+    action = alternatives[Math.floor(rng() * alternatives.length)];
+  }
+
+  const reactionTime = round1(
+    ai.reactionRange[0] + rng() * (ai.reactionRange[1] - ai.reactionRange[0])
+  );
+  const units = action === "skip"
+    ? 0
+    : Math.round(ai.unitsRange[0] + rng() * (ai.unitsRange[1] - ai.unitsRange[0]));
+
+  return { action, reactionTime, units };
+}
+
+/** Scales an AI's reaction-time range down as difficulty sharpness increases. */
+function sharpenedAi(ai, aiSharpness) {
+  const speedFactor = 1 - aiSharpness * 0.5; // sharper -> faster (smaller times)
+  const accuracyBoost = ai.accuracy + aiSharpness * 0.15;
+  return {
+    ...ai,
+    accuracy: Math.min(0.97, accuracyBoost),
+    reactionRange: [ai.reactionRange[0] * speedFactor, ai.reactionRange[1] * speedFactor],
+  };
+}
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+
+// ---- engine/roundEngine.js ----
+// Orchestrates one round: evolves prices, derives the quote, simulates all
+// 3 AI decisions, and (once the player's action is known) resolves the
+// speed-bonus race and every participant's net P&L. Pure logic, no DOM.
+
+
+
+
+/**
+ * Sets up a round's market data (new prices, NAV, bid/ask, optional event).
+ * Does NOT resolve anyone's trade yet — that happens once the player acts
+ * (or times out), via resolveRound below.
+ */
+function setupRound(prevStocks, difficulty, rng) {
+  const { stocks, event } = evolvePrices(prevStocks, {
+    eventEnabled: !!difficulty.marketEvents,
+    rng,
+  });
+  const nav = computeNav(stocks);
+  const quote = deriveQuote(nav, {
+    mispricingPct: difficulty.mispricingPct,
+    spreadPct: difficulty.spreadPct,
+    rng,
+  });
+  const correct = correctAction({ nav, bid: quote.bid, ask: quote.ask });
+  return { stocks, event, nav, bid: quote.bid, ask: quote.ask, correct };
+}
+
+/**
+ * Simulates all 3 AI traders' decisions for the round (action, reaction
+ * time, units), given the round's market data and difficulty sharpness.
+ */
+function simulateAiDecisions(round, difficulty, rng) {
+  return AI_PERSONALITIES.map((ai) => {
+    const sharpened = sharpenedAi(ai, difficulty.aiSharpness);
+    const decision = decideAiAction(sharpened, round, rng);
+    return { id: ai.id, name: ai.name, ...decision };
+  });
+}
+
+/**
+ * Resolves the round once every participant's action is known: determines
+ * the speed-bonus winner and computes each participant's net P&L.
+ * `participants` is [{ id, name, action, units, reactionTime }, ...] and
+ * must include the player (conventionally id: "you").
+ */
+function resolveRound(round, participants) {
+  const winnerId = speedBonusWinner(participants);
+
+  const results = participants.map((p) => {
+    if (p.action === "skip") {
+      return { ...p, gross: 0, netBeforeBonus: 0, net: 0, isFirst: false };
+    }
+    const isFirst = p.id === winnerId;
+    const { gross, netBeforeBonus, net } = netPnl({
+      side: p.action,
+      nav: round.nav,
+      bid: round.bid,
+      ask: round.ask,
+      units: p.units,
+      isFirst,
+    });
+    return { ...p, gross, netBeforeBonus, net, isFirst };
+  });
+
+  return { winnerId, results };
+}
+
+
+// ---- engine/session.js ----
+// Session-level bookkeeping: cumulative P&L, round history, and the final
+// summary stats. Pure logic, no DOM/localStorage — the UI layer owns actual
+// persistence, this module just shapes the data.
+
+
+
+function createSession(difficulty) {
+  return {
+    difficulty,
+    pnl: 0,
+    rounds: [], // one entry per resolved round
+  };
+}
+
+/**
+ * Records a resolved round into the session. `playerResult` is the
+ * player's entry from resolveRound's `results` array; `round` is the
+ * round's market data (nav/bid/ask/event); `decideSeconds` is how long the
+ * player took to act (or null if they skipped via timeout with no action).
+ */
+function recordRound(session, { round, playerResult, decideSeconds, aiResults }) {
+  session.pnl = round2(session.pnl + playerResult.net);
+  session.rounds.push({
+    nav: round.nav,
+    bid: round.bid,
+    ask: round.ask,
+    event: round.event,
+    action: playerResult.action,
+    units: playerResult.units,
+    gross: playerResult.gross,
+    net: playerResult.net,
+    isFirst: playerResult.isFirst,
+    decideSeconds,
+    correct: isActionCorrect(playerResult.action, round),
+    aiResults,
+  });
+}
+
+function summarize(session) {
+  const traded = session.rounds.filter((r) => r.action !== "skip");
+  const correctCount = session.rounds.filter((r) => r.correct).length;
+  const avgSpeed = traded.length
+    ? round2(traded.reduce((sum, r) => sum + (r.decideSeconds || 0), 0) / traded.length)
+    : 0;
+  const skipped = session.rounds.filter((r) => r.action === "skip").length;
+
+  return {
+    totalPnl: session.pnl,
+    correctCount,
+    totalRounds: session.rounds.length,
+    avgSpeed,
+    skipped,
+  };
+}
+
+/** Ranks all 4 participants (player + 3 AIs) by cumulative P&L, descending. */
+function finalRankings(session) {
+  const totals = { you: 0 };
+  for (const ai of ["skyler", "parker", "riley"]) totals[ai] = 0;
+  const names = { you: "You" };
+
+  for (const round of session.rounds) {
+    totals.you = round2(totals.you + round.net);
+    for (const ai of round.aiResults) {
+      totals[ai.id] = round2((totals[ai.id] || 0) + ai.net);
+      names[ai.id] = ai.name;
+    }
+  }
+
+  return Object.entries(totals)
+    .map(([id, pnl]) => ({ id, name: names[id] || id, pnl }))
+    .sort((a, b) => b.pnl - a.pnl);
+}
+
+function playerPlace(session) {
+  const rankings = finalRankings(session);
+  return rankings.findIndex((r) => r.id === "you") + 1;
+}
+
+
+// ---- ui/dom.js ----
+const $ = (id) => document.getElementById(id);
+
+function fmtMoney(n, { sign = false } = {}) {
+  if (n === null || n === undefined || isNaN(n)) return "--";
+  const r = Math.round(n * 100) / 100;
+  const abs = Math.abs(r).toFixed(2);
+  const prefix = r < 0 ? "-$" : sign ? "+$" : "$";
+  return prefix + abs;
+}
+
+function pnlClass(n) {
+  return n > 0 ? "good" : n < 0 ? "bad" : "";
+}
+
+function el(tag, className, html) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (html !== undefined) node.innerHTML = html;
+  return node;
+}
+
+
+// ---- ui/stats.js ----
+// localStorage-backed lifetime stats. The only module in the project that
+// touches localStorage directly, so persistence behavior lives in one place.
+
+const KEY = "etfArbitrage.stats.v1";
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return { sessions: [] };
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed.sessions) ? parsed : { sessions: [] };
+  } catch {
+    return { sessions: [] };
+  }
+}
+
+function save(data) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch {
+    // localStorage unavailable (private browsing, quota) — stats just won't persist.
+  }
+}
+
+function recordSession({ difficulty, pnl }) {
+  const data = load();
+  data.sessions.push({ difficulty, pnl, ts: Date.now() });
+  save(data);
+}
+
+function getSummary() {
+  const { sessions } = load();
+  if (sessions.length === 0) return { sessions: 0, best: null, latest: null, history: [] };
+  const best = Math.max(...sessions.map((s) => s.pnl));
+  const latest = sessions[sessions.length - 1].pnl;
+  return { sessions: sessions.length, best, latest, history: sessions };
+}
+
+
+// ---- ui/screens/settings.js ----
+
+
+const DIFF_META = {
+  easy: { rounds: 6, time: 40 },
+  medium: { rounds: 6, time: 30 },
+  hard: { rounds: 8, time: 19 },
+};
+
+function renderSettingsScreen(ctx) {
+  const { el } = ctx;
+  el.settingsScreen.classList.remove("hidden");
+  el.roundScreen.classList.add("hidden");
+  el.summaryScreen.classList.add("hidden");
+  el.countdownScreen.classList.add("hidden");
+
+  syncCustomVisibility(ctx);
+  renderStats(ctx);
+}
+
+function wireSettingsScreen(ctx) {
+  const { el, state } = ctx;
+
+  el.diffGrid.addEventListener("click", (e) => {
+    const opt = e.target.closest(".diff-option");
+    if (!opt) return;
+    [...el.diffGrid.children].forEach((o) => o.classList.toggle("active", o === opt));
+    state.difficultyKey = opt.dataset.diff;
+    syncCustomVisibility(ctx);
+  });
+
+  [el.roundsSlider, el.timeSlider].forEach((slider) => {
+    slider.addEventListener("input", () => syncSliderLabels(ctx));
+  });
+
+  el.marketEventsToggle.addEventListener("change", () => {
+    state.customMarketEvents = el.marketEventsToggle.checked;
+  });
+
+  el.startBtn.addEventListener("click", () => ctx.startGame());
+}
+
+function syncCustomVisibility(ctx) {
+  const { el, state } = ctx;
+  const isCustom = state.difficultyKey === "custom";
+  el.customControls.classList.toggle("hidden", !isCustom);
+  syncSliderLabels(ctx);
+}
+
+function syncSliderLabels(ctx) {
+  const { el } = ctx;
+  el.roundsVal.textContent = el.roundsSlider.value;
+  el.timeVal.textContent = el.timeSlider.value + "s";
+}
+
+function renderStats(ctx) {
+  const { el } = ctx;
+  const summary = getSummary();
+
+  if (summary.sessions === 0) {
+    el.statsSessions.textContent = "0";
+    el.statsBest.textContent = "--";
+    el.statsBest.className = "num";
+    el.statsLatest.textContent = "--";
+    el.statsLatest.className = "num";
+    el.statsChart.innerHTML = `<div class="empty-state">Play a session to see your stats here.</div>`;
+    return;
+  }
+
+  el.statsSessions.textContent = summary.sessions;
+  el.statsBest.textContent = fmtMoney(summary.best, { sign: true });
+  el.statsBest.className = "num " + pnlClass(summary.best);
+  el.statsLatest.textContent = fmtMoney(summary.latest, { sign: true });
+  el.statsLatest.className = "num " + pnlClass(summary.latest);
+  el.statsChart.innerHTML = "";
+}
+
+
+// ---- ui/screens/round.js ----
+
+
+
+
+const rng = Math.random;
+
+function wireRoundScreen(ctx) {
+  const { domEl } = ctx;
+
+  domEl.unitsSlider.addEventListener("input", () => {
+    domEl.unitsVal.textContent = domEl.unitsSlider.value;
+  });
+
+  domEl.buyBtn.addEventListener("click", () => playerAct(ctx, "buy"));
+  domEl.sellBtn.addEventListener("click", () => playerAct(ctx, "sell"));
+  domEl.skipBtn.addEventListener("click", () => playerAct(ctx, "skip"));
+  domEl.nextBtn.addEventListener("click", () => ctx.startNextRound());
+  domEl.quitBtn.addEventListener("click", () => ctx.quitToSettings());
+}
+
+function beginRound(ctx) {
+  const { state, domEl } = ctx;
+  state.roundNum++;
+  state.roundStartTime = performance.now();
+  state.playerAction = null;
+  state.aiTimeouts = [];
+
+  const round = setupRound(state.prevStocks, state.difficulty, rng);
+  state.currentRound = round;
+  state.prevStocks = round.stocks;
+  state.aiDecisions = simulateAiDecisions(round, state.difficulty, rng);
+  state.aiRevealed = state.aiDecisions.map(() => false);
+
+  domEl.roundScreen.classList.remove("hidden");
+  domEl.summaryScreen.classList.add("hidden");
+  domEl.countdownScreen.classList.add("hidden");
+  domEl.resultPanel.classList.add("hidden");
+  domEl.tradeControls.classList.remove("hidden");
+
+  renderHeader(ctx);
+  renderEventBanner(ctx);
+  renderBasketTable(ctx, { live: true });
+  renderQuote(ctx);
+  renderOpponentPanel(ctx, { resolved: false });
+  resetTradeControls(ctx);
+  startTimer(ctx);
+
+  // Schedule each AI's decision to "land" (become visible + affect ranking
+  // feel) at its own reaction time, purely cosmetic until the round resolves.
+  state.aiDecisions.forEach((d, i) => {
+    const handle = setTimeout(() => {
+      state.aiRevealed[i] = true;
+      renderOpponentPanel(ctx, { resolved: false });
+    }, d.reactionTime * 1000);
+    state.aiTimeouts.push(handle);
+  });
+}
+
+function startTimer(ctx) {
+  const { state, domEl } = ctx;
+  clearTimer(ctx);
+  const limit = state.difficulty.timePerRound;
+  let remaining = limit;
+  domEl.timerFill.style.width = "100%";
+  domEl.timerFill.classList.remove("urgent");
+  state.timerHandle = setInterval(() => {
+    remaining -= 0.1;
+    const pct = Math.max(0, (remaining / limit) * 100);
+    domEl.timerFill.style.width = pct + "%";
+    domEl.timerFill.classList.toggle("urgent", remaining < limit * 0.2);
+    if (remaining <= 0) {
+      clearTimer(ctx);
+      if (!state.playerAction) playerAct(ctx, "skip", { timedOut: true });
+    }
+  }, 100);
+}
+
+function clearTimer(ctx) {
+  if (ctx.state.timerHandle) { clearInterval(ctx.state.timerHandle); ctx.state.timerHandle = null; }
+}
+
+function playerAct(ctx, action, { timedOut = false } = {}) {
+  const { state } = ctx;
+  if (state.playerAction) return; // already acted this round
+  clearTimer(ctx);
+  state.aiTimeouts.forEach(clearTimeout);
+
+  const decideSeconds = timedOut
+    ? state.difficulty.timePerRound
+    : round2((performance.now() - state.roundStartTime) / 1000);
+  const units = action === "skip" ? 0 : parseInt(ctx.domEl.unitsSlider.value, 10);
+  state.playerAction = { action, units, decideSeconds };
+
+  resolveAndShowResult(ctx);
+}
+
+function resolveAndShowResult(ctx) {
+  const { state } = ctx;
+  const round = state.currentRound;
+
+  const participants = [
+    { id: "you", name: "You", action: state.playerAction.action, units: state.playerAction.units, reactionTime: state.playerAction.decideSeconds },
+    ...state.aiDecisions.map((d) => ({ id: d.id, name: d.name, action: d.action, units: d.units, reactionTime: d.reactionTime })),
+  ];
+
+  const { results } = resolveRound(round, participants);
+  const playerResult = results.find((r) => r.id === "you");
+  const aiResults = results.filter((r) => r.id !== "you");
+
+  recordRound(ctx.state.session, {
+    round, playerResult, decideSeconds: state.playerAction.decideSeconds, aiResults,
+  });
+
+  state.lastResults = results;
+  state.aiRevealed = state.aiDecisions.map(() => true);
+
+  renderHeader(ctx);
+  renderBasketTable(ctx, { live: false });
+  renderOpponentPanel(ctx, { resolved: true, results });
+  ctx.domEl.tradeControls.classList.add("hidden");
+  ctx.domEl.resultPanel.classList.remove("hidden");
+  ctx.domEl.eventBanner.classList.toggle("hidden", true);
+  ctx.domEl.roundStatusLine.textContent = "Round complete — reviewing results";
+}
+
+// ---------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------
+function renderHeader(ctx) {
+  const { state, domEl } = ctx;
+  domEl.roundNum.textContent = state.roundNum;
+  domEl.roundTotal.textContent = state.difficulty.rounds;
+  domEl.pnlReadout.textContent = fmtMoney(state.session.pnl, { sign: true });
+  domEl.pnlReadout.className = "pnl-readout " + pnlClass(state.session.pnl);
+}
+
+function renderEventBanner(ctx) {
+  const { state, domEl } = ctx;
+  const event = state.currentRound.event;
+  if (!event) {
+    domEl.eventBanner.classList.add("hidden");
+    return;
+  }
+  domEl.eventBanner.classList.remove("hidden");
+  domEl.eventBanner.className = "event-banner " + (event.bullish ? "bullish" : "bearish");
+  domEl.eventBanner.innerHTML = `<span class="arrow">${event.bullish ? "▲" : "▼"}</span> ${event.headline}`;
+  domEl.roundStatusLine.textContent = "";
+}
+
+function renderBasketTable(ctx, { live }) {
+  const { state, domEl } = ctx;
+  const round = state.currentRound;
+  const prevRound = state.roundNum > 1 ? state.prevRoundForDisplay : null;
+
+  domEl.basketBody.innerHTML = "";
+  round.stocks.forEach((s) => {
+    const prevPrice = prevRound?.find((p) => p.ticker === s.ticker)?.price;
+    const change = prevPrice != null ? round2(s.price - prevPrice) : null;
+    const pct = prevPrice != null ? round2((change / prevPrice) * 100) : null;
+
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td class="ticker">${s.ticker}</td>
+      <td>$${s.price.toFixed(2)}</td>
+      <td class="change ${change == null ? "" : change >= 0 ? "good" : "bad"}">${change == null ? "—" : (change >= 0 ? "+" : "") + change.toFixed(2)}</td>
+      <td class="change ${pct == null ? "" : pct >= 0 ? "good" : "bad"}">${pct == null ? "—" : (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%"}</td>
+      <td>${(s.weight * 100).toFixed(1)}%</td>
+      <td>$${(s.weight * s.price).toFixed(2)}</td>
+    `;
+    domEl.basketBody.appendChild(row);
+  });
+
+  state.prevRoundForDisplay = round.stocks;
+
+  domEl.navPill.textContent = `$${round.nav.toFixed(2)}`;
+  domEl.navPill.className = "nav-pill " + (live ? "masked" : "revealed");
+}
+
+function renderQuote(ctx) {
+  const { state, domEl } = ctx;
+  domEl.quoteBid.textContent = `$${state.currentRound.bid.toFixed(2)}`;
+  domEl.quoteAsk.textContent = `$${state.currentRound.ask.toFixed(2)}`;
+}
+
+function resetTradeControls(ctx) {
+  const { domEl } = ctx;
+  domEl.unitsSlider.value = 5;
+  domEl.unitsVal.textContent = "5";
+}
+
+function renderOpponentPanel(ctx, { resolved, results }) {
+  const { state, domEl } = ctx;
+  domEl.opponentList.innerHTML = "";
+
+  let rows;
+  if (resolved) {
+    rows = results
+      .filter((r) => r.id !== "you")
+      .map((r) => ({ ...r, cumPnl: cumulativePnlFor(state.session, r.id) }))
+      .sort((a, b) => b.cumPnl - a.cumPnl);
+  } else {
+    rows = state.aiDecisions.map((d, i) => ({
+      id: d.id, name: d.name, revealed: state.aiRevealed[i],
+      cumPnl: cumulativePnlFor(state.session, d.id),
+    }));
+  }
+
+  rows.forEach((r) => {
+    const card = document.createElement("div");
+    card.className = "opponent-card";
+    if (resolved) {
+      const deltaCls = pnlClass(r.net);
+      const actionLabel = r.action === "skip" ? "Passed" : `${r.action === "buy" ? "Bought" : "Sold"} ${r.units} units`;
+      card.innerHTML = `
+        <div class="who">
+          <span class="checkmark">✓</span>
+          <div>
+            <div class="name">${r.name}</div>
+            <div class="status">${actionLabel}</div>
+          </div>
+        </div>
+        <div>
+          <span class="pnl ${pnlClass(r.cumPnl)}">${fmtMoney(r.cumPnl, { sign: true })}</span>
+          <span class="delta ${deltaCls}">${r.net >= 0 ? "+" : ""}${fmtMoney(r.net).replace("$", "$")}</span>
+        </div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div class="who">
+          ${r.revealed ? '<span class="checkmark">✓</span>' : '<span class="spinner"></span>'}
+          <div>
+            <div class="name">${r.name}</div>
+            <div class="status">${r.revealed ? "Acted" : "Thinking…"}</div>
+          </div>
+        </div>
+        <span class="pnl ${pnlClass(r.cumPnl)}">${fmtMoney(r.cumPnl, { sign: true })}</span>
+      `;
+    }
+    domEl.opponentList.appendChild(card);
+  });
+}
+
+function cumulativePnlFor(session, id) {
+  return round2(session.rounds.reduce((sum, r) => {
+    const entry = r.aiResults.find((a) => a.id === id);
+    return sum + (entry ? entry.net : 0);
+  }, 0));
+}
+
+
+// ---- ui/screens/summary.js ----
+
+
+
+const ORDINALS = { 1: "1st", 2: "2nd", 3: "3rd", 4: "4th" };
+const MEDALS = { 1: "🥇", 2: "🥈", 3: "🥉" };
+
+function renderSummaryScreen(ctx) {
+  const { state, domEl } = ctx;
+  domEl.roundScreen.classList.add("hidden");
+  domEl.summaryScreen.classList.remove("hidden");
+
+  const summary = summarize(state.session);
+  const rankings = finalRankings(state.session);
+  const place = playerPlace(state.session);
+
+  domEl.summaryPnl.textContent = fmtMoney(summary.totalPnl, { sign: true });
+  domEl.summaryPnl.className = "big-pnl " + pnlClass(summary.totalPnl);
+  domEl.summarySub.textContent = `Realized P&L · Finished ${ORDINALS[place] || place + "th"}`;
+
+  domEl.statCorrect.textContent = `${summary.correctCount}/${summary.totalRounds}`;
+  domEl.statSpeed.textContent = `${summary.avgSpeed}s`;
+  domEl.statSkipped.textContent = summary.skipped;
+  domEl.statPlace.textContent = ORDINALS[place] || `${place}th`;
+
+  renderRankings(domEl, rankings);
+  renderRoundBreakdown(domEl, state.session);
+
+  recordSession({ difficulty: state.difficulty.label, pnl: summary.totalPnl });
+}
+
+function renderRankings(domEl, rankings) {
+  domEl.rankingsList.innerHTML = "";
+  rankings.forEach((r, i) => {
+    const rank = i + 1;
+    const isYou = r.id === "you";
+    const row = document.createElement("div");
+    row.className = "ranking-row" + (isYou ? " you" : "");
+    row.innerHTML = `
+      <div class="left">
+        <div class="rank-badge">${MEDALS[rank] || rank}</div>
+        <div>
+          <div class="rname">${isYou ? "You (you)" : r.name}</div>
+          <div class="rdesc">${r.pnl >= 0 ? "A profit of" : "A loss of"} ${fmtMoney(Math.abs(r.pnl))}</div>
+        </div>
+      </div>
+      <div class="rpnl ${pnlClass(r.pnl)}">${fmtMoney(r.pnl, { sign: true })}</div>
+    `;
+    domEl.rankingsList.appendChild(row);
+  });
+}
+
+function renderRoundBreakdown(domEl, session) {
+  domEl.roundBreakdown.innerHTML = "";
+  session.rounds.forEach((r, i) => {
+    const block = document.createElement("div");
+    block.className = "round-block";
+
+    const eventHtml = r.event
+      ? `<div class="rb-event ${r.event.bullish ? "bullish" : "bearish"}">${r.event.bullish ? "▲" : "▼"} ${r.event.headline}</div>`
+      : "";
+
+    const tradeHtml = r.action === "skip"
+      ? `<div class="rb-trade skip">Skipped this round</div>`
+      : `<div class="rb-trade">
+           <div class="trow">
+             <span>${r.action === "buy" ? "Bought" : "Sold"} ${r.units} units at $${(r.action === "buy" ? r.ask : r.bid).toFixed(2)}</span>
+             <span class="tpnl ${pnlClass(r.net)}">${fmtMoney(r.net, { sign: true })}</span>
+           </div>
+           <div class="tnote">Gross ${fmtMoney(r.gross, { sign: true })} − $10 transaction cost${r.isFirst ? " · +20% speed bonus" : ""}</div>
+         </div>`;
+
+    block.innerHTML = `
+      <div class="round-block-header">
+        <span class="rlabel">Round ${i + 1}</span>
+        <span class="rtime">${r.action === "skip" ? "" : r.decideSeconds + "s"}</span>
+      </div>
+      ${eventHtml}
+      <div class="rb-figures">
+        <div class="grp"><div class="flabel">True NAV</div><div class="fval">$${r.nav.toFixed(2)}</div></div>
+        <div class="grp"><div class="flabel">ETF Bid / Ask</div><div class="fval">$${r.bid.toFixed(2)} / $${r.ask.toFixed(2)}</div></div>
+      </div>
+      ${tradeHtml}
+    `;
+    domEl.roundBreakdown.appendChild(block);
+  });
+}
+
+
+// ---- ui/app.js ----
+
+
+
+
+
+
+
+function initApp() {
+  const domEl = collectElements();
+  const state = {
+    difficultyKey: "custom",
+    customMarketEvents: false,
+    difficulty: null,
+    basket: null,
+    prevStocks: null,
+    session: null,
+    roundNum: 0,
+    currentRound: null,
+    aiDecisions: [],
+    aiRevealed: [],
+    aiTimeouts: [],
+    playerAction: null,
+    lastResults: null,
+    timerHandle: null,
+    prevRoundForDisplay: null,
+  };
+
+  const ctx = { el: domEl, domEl, state };
+  ctx.startGame = () => startGame(ctx);
+  ctx.startNextRound = () => startNextRound(ctx);
+  ctx.quitToSettings = () => quitToSettings(ctx);
+
+  wireSettingsScreen(ctx);
+  wireRoundScreen(ctx);
+  wireSummaryScreen(ctx);
+  renderSettingsScreen(ctx);
+}
+
+function wireSummaryScreen(ctx) {
+  const { domEl } = ctx;
+  domEl.playAgainBtn.addEventListener("click", () => startGame(ctx));
+  domEl.changeSettingsBtn.addEventListener("click", () => renderSettingsScreen(ctx));
+}
+
+function collectElements() {
+  return {
+    settingsScreen: $("settingsScreen"),
+    roundScreen: $("roundScreen"),
+    summaryScreen: $("summaryScreen"),
+    countdownScreen: $("countdownScreen"),
+
+    diffGrid: $("diffGrid"),
+    customControls: $("customControls"),
+    roundsSlider: $("roundsSlider"),
+    roundsVal: $("roundsVal"),
+    timeSlider: $("timeSlider"),
+    timeVal: $("timeVal"),
+    marketEventsToggle: $("marketEventsToggle"),
+    startBtn: $("startBtn"),
+
+    statsSessions: $("statsSessions"),
+    statsBest: $("statsBest"),
+    statsLatest: $("statsLatest"),
+    statsChart: $("statsChart"),
+
+    roundNum: $("roundNum"),
+    roundTotal: $("roundTotal"),
+    pnlReadout: $("pnlReadout"),
+    quitBtn: $("quitBtn"),
+    timerFill: $("timerFill"),
+    eventBanner: $("eventBanner"),
+    roundStatusLine: $("roundStatusLine"),
+    basketBody: $("basketBody"),
+    navPill: $("navPill"),
+    quoteBid: $("quoteBid"),
+    quoteAsk: $("quoteAsk"),
+    unitsSlider: $("unitsSlider"),
+    unitsVal: $("unitsVal"),
+    buyBtn: $("buyBtn"),
+    sellBtn: $("sellBtn"),
+    skipBtn: $("skipBtn"),
+    tradeControls: $("tradeControls"),
+    resultPanel: $("resultPanel"),
+    opponentList: $("opponentList"),
+    nextBtn: $("nextBtn"),
+
+    countdownRoundInfo: $("countdownRoundInfo"),
+
+    summaryPnl: $("summaryPnl"),
+    summarySub: $("summarySub"),
+    statCorrect: $("statCorrect"),
+    statSpeed: $("statSpeed"),
+    statSkipped: $("statSkipped"),
+    statPlace: $("statPlace"),
+    rankingsList: $("rankingsList"),
+    roundBreakdown: $("roundBreakdown"),
+    playAgainBtn: $("playAgainBtn"),
+    changeSettingsBtn: $("changeSettingsBtn"),
+  };
+}
+
+function startGame(ctx) {
+  const { state, domEl } = ctx;
+  state.difficulty = resolveDifficulty(state.difficultyKey, {
+    rounds: parseInt(domEl.roundsSlider.value, 10),
+    timePerRound: parseInt(domEl.timeSlider.value, 10),
+    marketEvents: domEl.marketEventsToggle.checked,
+  });
+
+  state.basket = createBasket(Math.random, null, state.difficulty.numStocks);
+  state.prevStocks = state.basket.stocks;
+  state.session = createSession(state.difficulty);
+  state.roundNum = 0;
+
+  showCountdown(ctx, () => beginRound(ctx));
+}
+
+function startNextRound(ctx) {
+  const { state } = ctx;
+  if (state.roundNum >= state.difficulty.rounds) {
+    renderSummaryScreen(ctx);
+    return;
+  }
+  showCountdown(ctx, () => beginRound(ctx));
+}
+
+function showCountdown(ctx, onDone) {
+  const { domEl, state } = ctx;
+  domEl.settingsScreen.classList.add("hidden");
+  domEl.roundScreen.classList.add("hidden");
+  domEl.summaryScreen.classList.add("hidden");
+  domEl.countdownScreen.classList.remove("hidden");
+  domEl.countdownRoundInfo.textContent =
+    `Round ${state.roundNum + 1} of ${state.difficulty.rounds} · ${state.difficulty.timePerRound}s per round`;
+  setTimeout(onDone, 900);
+}
+
+function quitToSettings(ctx) {
+  const { domEl, state } = ctx;
+  if (state.timerHandle) { clearInterval(state.timerHandle); state.timerHandle = null; }
+  state.aiTimeouts.forEach(clearTimeout);
+  domEl.roundScreen.classList.add("hidden");
+  domEl.summaryScreen.classList.add("hidden");
+  renderSettingsScreen(ctx);
+}
+
+
+  initApp();
+})();
+</script>
+</body>
+</html>

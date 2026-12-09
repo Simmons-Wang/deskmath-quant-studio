@@ -1,0 +1,64 @@
+:root {
+  --ground: #f4ede4;
+  --paper: #ffffff;
+  --paper-alt: #efe8dc;
+  --ink: #211d18;
+  --ink-soft: #7a7266;
+  --ink-faint: #a89f8f;
+  --accent: #e8542a;
+  --accent-soft: #fce0d5;
+  --good: #2f9e5b;
+  --good-soft: #dcf0e3;
+  --bad: #d1382a;
+  --bad-soft: #f8dbd6;
+  --border: #e6ddcf;
+  --shadow: rgba(33, 29, 24, 0.08);
+}
+
+:root:not([data-theme="light"]) {
+  @media (prefers-color-scheme: dark) {
+    --ground: #16140f;
+    --paper: #1f1c16;
+    --paper-alt: #262119;
+    --ink: #ede6d8;
+    --ink-soft: #a89f8f;
+    --ink-faint: #6e6656;
+    --accent: #ef6a3d;
+    --accent-soft: #402318;
+    --good: #4bc47f;
+    --good-soft: #17301f;
+    --bad: #e2685a;
+    --bad-soft: #3a1f1a;
+    --border: #343025;
+    --shadow: rgba(0, 0, 0, 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #16140f;
+  --paper: #1f1c16;
+  --paper-alt: #262119;
+  --ink: #ede6d8;
+  --ink-soft: #a89f8f;
+  --ink-faint: #6e6656;
+  --accent: #ef6a3d;
+  --accent-soft: #402318;
+  --good: #4bc47f;
+  --good-soft: #17301f;
+  --bad: #e2685a;
+  --bad-soft: #3a1f1a;
+  --border: #343025;
+  --shadow: rgba(0, 0, 0, 0.4);
+}
+
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+
+.serif { font-family: "system-serif", Iowan, Palatino, Georgia, "Times New Roman", serif; }
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+@font-face {
+  font-family: "system-serif";
+  src: local("Iowan Old Style"), local("Palatino Linotype"), local("Palatino"), local("Georgia");
+}
