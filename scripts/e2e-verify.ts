@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,35 @@ import { chromium, type Page } from "playwright-core";
 const PORT = 3099;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const SHOTS_DIR = path.join(process.cwd(), ".e2e-artifacts");
+
+function resolveChromeExecutable(): string {
+  const candidates = [
+    process.env.CHROME_PATH,
+    "/usr/bin/google-chrome",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    process.env.LOCALAPPDATA
+      ? path.join(
+          process.env.LOCALAPPDATA,
+          "Google",
+          "Chrome",
+          "Application",
+          "chrome.exe",
+        )
+      : undefined,
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+  ].filter((p): p is string => Boolean(p));
+
+  for (const candidate of candidates) {
+    if (fsSync.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  throw new Error(
+    "No Chrome or Edge executable found. Set CHROME_PATH environment variable.",
+  );
+}
 
 function evalDisplayEq(text: string): number {
   const clean = text
@@ -111,7 +141,7 @@ async function main() {
     assert.equal(authCfgRes.status, 200);
 
     const browser = await chromium.launch({
-      executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
+      executablePath: resolveChromeExecutable(),
       headless: true,
       args: ["--no-sandbox", "--disable-dev-shm-usage"],
     });
@@ -146,11 +176,15 @@ async function main() {
         .waitFor();
       await assertNoHorizontalOverflow(iphonePage, "iPhone Train Setup");
 
-      // Verify bottom fixed 4-column nav bar & aria-current="page"
+      // Verify bottom fixed 5-column nav bar & aria-current="page"
       const iphoneNavPos = await iphonePage
         .locator("nav.app-nav")
         .evaluate((el) => getComputedStyle(el).position);
       assert.equal(iphoneNavPos, "fixed");
+      assert.equal(
+        await iphonePage.locator("nav.app-nav button").count(),
+        5,
+      );
       assert.equal(
         await iphonePage
           .locator('nav.app-nav button[aria-current="page"]')
@@ -294,6 +328,95 @@ async function main() {
         path: path.join(SHOTS_DIR, "iphone_04_coach.png"),
         fullPage: true,
       });
+
+      // Navigate to Games via bottom tab bar
+      await iphonePage.locator("nav.app-nav").getByText("Games").tap();
+      await iphonePage
+        .getByRole("heading", { name: "Trading Games Suite" })
+        .waitFor();
+      assert.equal(
+        await iphonePage.locator('[role="tablist"] [role="tab"]').count(),
+        3,
+      );
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Games Hub");
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_05_games_hub.png"),
+        fullPage: true,
+      });
+
+      // ETF Arbitrage: start game -> verify mobile Focus Mode + live masked NAV -> Skip -> reveal -> Quit
+      await iphonePage.getByRole("button", { name: /Start Game/i }).tap();
+      await iphonePage.getByText("Hidden until submitted").waitFor({ timeout: 5_000 });
+      assert.equal(
+        await iphonePage
+          .locator("nav.app-nav")
+          .evaluate((el) => getComputedStyle(el).display),
+        "none",
+      );
+      await assertNoHorizontalOverflow(iphonePage, "iPhone ETF Live");
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_06_games_etf_live.png"),
+        fullPage: true,
+      });
+      await iphonePage.getByRole("button", { name: /Skip/i }).tap();
+      await iphonePage.getByRole("button", { name: /Next Round/i }).waitFor();
+      assert.equal(
+        await iphonePage.getByText("Hidden until submitted").count(),
+        0,
+      );
+      await iphonePage.getByRole("button", { name: "Quit" }).tap();
+
+      // Two-Way Market: switch tab, 3-round Cards Taking session + P&L validation
+      await iphonePage.getByRole("tab", { name: "Two-Way Market" }).tap();
+      await iphonePage
+        .getByRole("heading", { name: "Two-Way Market" })
+        .waitFor();
+      await iphonePage.getByLabel("Number of Rounds").fill("3");
+      await iphonePage.getByRole("button", { name: /Start Game/i }).tap();
+      await iphonePage.getByText("Round 1 of 3").waitFor();
+
+      // Round 1: Buy -> verify deferred validation -> compute exact P&L -> submit
+      await iphonePage.getByRole("button", { name: /Buy/i }).tap();
+      const pnlInput = iphonePage.getByLabel(
+        /What was your profit or loss this round/i,
+      );
+      await pnlInput.waitFor();
+      assert.equal(
+        await iphonePage.locator("main .field-error-msg").isVisible(),
+        false,
+      );
+      await iphonePage.getByRole("button", { name: "Submit", exact: true }).tap();
+      assert.equal(
+        await iphonePage.locator("main .field-error-msg").isVisible(),
+        true,
+      );
+      const fillText = await iphonePage
+        .locator("strong", { hasText: /You bought/i })
+        .locator("..")
+        .innerText();
+      const match = fillText.match(
+        /at\s+(-?\d+(?:\.\d+)?)\.\s*Revealed true value:\s+(-?\d+(?:\.\d+)?)/i,
+      );
+      assert.ok(match, `Could not parse Market Taking fill summary: ${fillText}`);
+      const exactPnl =
+        Math.round((Number(match[2]) - Number(match[1])) * 100) / 100;
+      await pnlInput.fill(String(exactPnl));
+      await iphonePage.getByRole("button", { name: "Submit", exact: true }).tap();
+
+      // Rounds 2 & 3: Skip
+      await iphonePage.getByText("Round 2 of 3").waitFor({ timeout: 5_000 });
+      await iphonePage.getByRole("button", { name: /Skip/i }).tap();
+      await iphonePage.getByText("Round 3 of 3").waitFor({ timeout: 5_000 });
+      await iphonePage.getByRole("button", { name: /Skip/i }).tap();
+      await iphonePage
+        .getByRole("heading", { name: /Market Taking — Complete/i })
+        .waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Market Summary");
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_07_games_market_summary.png"),
+        fullPage: true,
+      });
+
       await iphoneCtx.close();
 
       // =====================================================================
@@ -418,16 +541,140 @@ async function main() {
         fullPage: true,
       });
 
-      // PC Analytics Workbench
+      // PC Games Suite: keyboard tab nav, Market Making validation, 1-round Trading Game, Leave-game guard
+      await pcPage.locator("nav.app-nav").getByText("Games").click();
+      await pcPage
+        .getByRole("heading", { name: "Trading Games Suite" })
+        .waitFor();
+
+      const etfTab = pcPage.getByRole("tab", { name: "ETF Arbitrage" });
+      await etfTab.focus();
+      await pcPage.keyboard.press("ArrowRight");
+      const marketTabFocused = await pcPage.evaluate(
+        () => document.activeElement?.textContent?.trim() === "Two-Way Market",
+      );
+      assert.equal(marketTabFocused, true);
+      await pcPage.keyboard.press("Enter");
+      await pcPage
+        .getByRole("heading", { name: "Two-Way Market" })
+        .waitFor();
+
+      // Market Making validation check (bid >= ask stays on round 1 with error)
+      await pcPage.getByLabel("Market Making").check();
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.getByLabel("Your Bid").fill("30");
+      await pcPage.getByLabel("Your Ask").fill("20");
+      await pcPage.getByRole("button", { name: "Submit Quote" }).click();
+      await pcPage
+        .getByText(/Error: ask must be numeric and greater than bid/i)
+        .waitFor();
+      await pcPage.getByText("Round 1 of").waitFor();
+      await pcPage.getByRole("button", { name: "Quit" }).click();
+
+      // Trading Game: 1-round Custom with 10s timer
+      await pcPage.getByRole("tab", { name: "Trading Game" }).click();
+      await pcPage
+        .getByRole("heading", { name: "Trading Game", exact: true })
+        .waitFor();
+      await pcPage.getByLabel("Custom").check();
+      await pcPage.getByLabel("Number of Rounds").fill("1");
+      await pcPage.getByLabel("Time to Answer").fill("10");
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.getByText("Round 1 of 1").waitFor({ timeout: 5_000 });
+
+      const startRoundBtn = pcPage.getByRole("button", { name: "Start Round" });
+      await Promise.race([
+        startRoundBtn.waitFor({ timeout: 2_000 }),
+        pcPage
+          .getByText(/is setting the market|Trading phase:/i)
+          .waitFor({ timeout: 2_000 }),
+      ]).catch(() => {});
+      if (await startRoundBtn.isVisible().catch(() => false)) {
+        await startRoundBtn.click();
+      }
+
+      await pcPage
+        .getByRole("tabpanel")
+        .getByText(/Trading phase: you can buy, sell, or skip/i)
+        .waitFor({ timeout: 6_000 });
+      await assertNoHorizontalOverflow(pcPage, "PC Trading Game Live");
+      await pcPage.screenshot({
+        path: path.join(SHOTS_DIR, "pc_08_games_trading_live.png"),
+        fullPage: true,
+      });
+
+      await pcPage.getByRole("button", { name: /Skip/i }).click();
+      await pcPage
+        .getByRole("button", { name: "Continue" })
+        .waitFor({ timeout: 12_000 });
+      await pcPage.getByRole("button", { name: "Continue" }).click();
+      await pcPage.getByText("Market Closed").waitFor({ timeout: 5_000 });
+      await pcPage
+        .getByRole("heading", { name: "Final Rankings" })
+        .waitFor();
+      await pcPage
+        .getByRole("heading", { name: "Round-by-Round Breakdown" })
+        .waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Trading Game Summary");
+      await pcPage.screenshot({
+        path: path.join(SHOTS_DIR, "pc_09_games_trading_summary.png"),
+        fullPage: true,
+      });
+
+      // Start ETF Arbitrage and test Leave active game? NativeDialog guard when clicking Analytics
+      await pcPage.getByRole("tab", { name: "ETF Arbitrage" }).click();
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.getByText(/Get ready|Hidden until submitted/).waitFor();
       await pcPage.locator("nav.app-nav").getByText("Analytics").click();
+      await pcPage
+        .getByRole("heading", { name: "Leave active game?" })
+        .waitFor();
+      const keepFocused = await pcPage.evaluate(
+        () => document.activeElement?.textContent?.trim() === "Keep Playing",
+      );
+      assert.equal(keepFocused, true);
+      await pcPage.getByRole("button", { name: "Keep Playing" }).click();
+      await pcPage.waitForFunction(() =>
+        Array.from(document.querySelectorAll("dialog")).every(
+          (d) => !d.open && d.getAnimations({ subtree: true }).length === 0,
+        ),
+      );
+      await pcPage.locator("nav.app-nav").getByText("Analytics").click();
+      await pcPage
+        .getByRole("heading", { name: "Leave active game?" })
+        .waitFor();
+      await pcPage.getByRole("button", { name: "Leave Game" }).click();
+      await pcPage.waitForFunction(() =>
+        Array.from(document.querySelectorAll("dialog")).every(
+          (d) => !d.open && d.getAnimations({ subtree: true }).length === 0,
+        ),
+      );
+
+      // PC Analytics Workbench (includes Trading Games Performance + persisted sessions)
       await pcPage
         .getByRole("heading", { name: "Speed & Accuracy by Operation" })
         .waitFor();
-      await assertNoHorizontalOverflow(pcPage, "PC Analytics");
+      await pcPage
+        .getByRole("heading", { name: "Trading Games Performance" })
+        .waitFor();
+      await pcPage
+        .getByText(/Recent Game Sessions \([2-9]\d*\)/)
+        .waitFor({ timeout: 5_000 });
+      await assertNoHorizontalOverflow(pcPage, "PC Analytics + Games");
       await pcPage.screenshot({
-        path: path.join(SHOTS_DIR, "pc_07_analytics.png"),
+        path: path.join(SHOTS_DIR, "pc_10_analytics_games.png"),
         fullPage: true,
       });
+
+      const gamesApiRes = await fetch(`${BASE_URL}/api/games/sessions`);
+      assert.equal(gamesApiRes.status, 200);
+      const gamesApiJson = (await gamesApiRes.json()) as {
+        summary?: { totalSessions?: number };
+      };
+      assert.ok(
+        (gamesApiJson.summary?.totalSessions ?? 0) >= 2,
+        `Expected at least 2 persisted game sessions, got ${gamesApiJson.summary?.totalSessions}`,
+      );
 
       await pcCtx.close();
     } finally {

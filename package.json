@@ -8,8 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx scripts/test-domain.ts",
-    "test:games": "node --test games/*/engine/*.test.js",
+    "test": "tsx scripts/test-domain.ts && tsx scripts/run-game-tests.ts",
+    "test:games": "tsx scripts/run-game-tests.ts",
     "e2e": "tsx scripts/e2e-verify.ts"
   },
   "dependencies": {

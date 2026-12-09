@@ -166,6 +166,67 @@ async function run() {
     const media = await store.readMedia("tts/sample.mp3");
     assert.equal(media?.contentType, "audio/mpeg");
     assert.equal(media?.buffer.toString(), "fake-mp3");
+
+    console.log("==> 5. Testing trading game session persistence...");
+    const g1 = await store.saveGameSession({
+      gameId: "etf_arbitrage",
+      mode: "standard",
+      difficulty: "Medium",
+      rounds: 6,
+      netPnl: 124.5,
+      unit: "usd",
+      place: 1,
+      accuracyPct: 83.33,
+      avgSpeedSec: 4.2,
+      metrics: { correctCount: 5, skipped: 1 },
+    });
+    const g2 = await store.saveGameSession({
+      gameId: "trading_game",
+      mode: "open_outcry",
+      difficulty: "Easy",
+      rounds: 4,
+      netPnl: -32,
+      unit: "pts",
+      place: 3,
+      accuracyPct: 50,
+      avgSpeedSec: null,
+      metrics: { finalScore: 468 },
+    });
+    const g3 = await store.saveGameSession({
+      gameId: "etf_arbitrage",
+      mode: "standard",
+      difficulty: "Hard",
+      rounds: 8,
+      netPnl: 210,
+      unit: "usd",
+      place: 2,
+      accuracyPct: 75,
+      avgSpeedSec: 3.1,
+      metrics: { correctCount: 6, skipped: 0 },
+    });
+    assert.ok(g1.id && g2.id && g3.id);
+
+    const allGameSessions = await store.getGameSessions(10);
+    assert.equal(allGameSessions.length, 3);
+    const etfOnly = await store.getGameSessions(10, "etf_arbitrage");
+    assert.equal(etfOnly.length, 2);
+
+    const gameSummary = await store.getGameStatsSummary();
+    assert.equal(gameSummary.totalSessions, 3);
+    assert.equal(gameSummary.byGame.etf_arbitrage.sessions, 2);
+    assert.equal(gameSummary.byGame.etf_arbitrage.bestPnl, 210);
+    assert.equal(gameSummary.byGame.etf_arbitrage.latestPnl, 210);
+    assert.equal(gameSummary.byGame.etf_arbitrage.avgPnl, 167.25);
+    assert.equal(gameSummary.byGame.etf_arbitrage.winCount, 1);
+    assert.equal(gameSummary.byGame.trading_game.sessions, 1);
+    assert.equal(gameSummary.byGame.market_game.sessions, 0);
+
+    const exported = await store.exportAllData();
+    assert.equal(exported.gameSessions.length, 3);
+
+    await store.resetTrainingData();
+    const afterReset = await store.getGameSessions(10);
+    assert.equal(afterReset.length, 0);
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

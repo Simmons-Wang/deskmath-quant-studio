@@ -60,6 +60,7 @@ interface NativeDialogProps {
   titleId: string;
   title: string;
   wide?: boolean;
+  closedBy?: "any" | "closerequest" | "none";
   children: React.ReactNode;
 }
 
@@ -69,6 +70,7 @@ export function NativeDialog({
   titleId,
   title,
   wide = false,
+  closedBy = "any",
   children,
 }: NativeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -108,7 +110,13 @@ export function NativeDialog({
   // iOS WebKit fallback for closedby="any" light-dismiss
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    if (
+      closedBy !== "any" ||
+      !dialog ||
+      "closedBy" in HTMLDialogElement.prototype
+    ) {
+      return;
+    }
 
     const isOutside = (e: PointerEvent) => {
       const r = dialog.getBoundingClientRect();
@@ -136,7 +144,7 @@ export function NativeDialog({
       dialog.removeEventListener("pointerdown", onDown);
       dialog.removeEventListener("pointerup", onUp);
     };
-  }, []);
+  }, [closedBy]);
 
   return (
     <dialog
@@ -150,7 +158,7 @@ export function NativeDialog({
         }
         onClose();
       }}
-      {...({ closedby: "any" } as Record<string, string>)}
+      {...({ closedby: closedBy } as Record<string, string>)}
     >
       <div className="dialog-surface scroller">
         <div className="dialog-header">
