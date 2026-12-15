@@ -4,11 +4,28 @@ import os from "node:os";
 import path from "node:path";
 import {
   analyzeProblemTrick,
+  buildMistakeReplayConfig,
+  buildPatternFocusConfig,
+  buildTargetedDrillConfig,
   classifyAttemptError,
   createDefaultDrillConfig,
   generateProblem,
   parseSpokenTranscript,
+  TARGETED_DRILLS,
 } from "../src/lib/math";
+import {
+  buildAdversarialMcqOptions,
+  buildOtExamConfig,
+  buildQuantTrackConfig,
+  computeFatigueSummary,
+  computeMinuteSplits,
+  evaluateIndustryBenchmark,
+  evaluateQuantAnswer,
+  generateQuantOrStandardProblem,
+  OT_EXAM_PRESETS,
+  QUANT_TRACKS,
+  updateSpacedCard,
+} from "../src/lib/quantDrills";
 import { askQuantCoach } from "../src/lib/server/gemini";
 import { LocalJsonStore } from "../src/lib/server/store";
 
@@ -43,6 +60,189 @@ async function run() {
   const divTrick = analyzeProblemTrick("div", 1288, 23, 56);
   assert.equal(divTrick.strategyName, "Anchor Chunk + Remainder Peel");
   assert.ok(divTrick.steps.some((s) => s.includes("1150")));
+
+  const sq5Trick = analyzeProblemTrick("mul", 65, 65, 4225);
+  assert.equal(sq5Trick.strategyName, "Ends-in-5 Square Rule");
+  assert.ok(sq5Trick.steps.some((s) => s.includes("42")));
+
+  const sqTrick = analyzeProblemTrick("mul", 37, 37, 1369);
+  assert.equal(sqTrick.strategyName, "Square Anchor (n² = (n−d)(n+d) + d²)");
+  assert.ok(sqTrick.summary.includes("1369"));
+
+  const x25Trick = analyzeProblemTrick("mul", 44, 25, 1100);
+  assert.equal(x25Trick.strategyName, "Quarter & Shift (×25)");
+
+  console.log("==> 2b. Testing targeted drill generators & mistake replay...");
+  for (const meta of TARGETED_DRILLS) {
+    const targetedCfg = buildTargetedDrillConfig(meta.id, config);
+    for (let i = 0; i < 60; i += 1) {
+      const p = generateProblem(targetedCfg);
+      assert.ok(Number.isInteger(p.a) && Number.isInteger(p.b) && Number.isInteger(p.answer));
+      if (meta.id === "mul_2x1_speed") {
+        assert.equal(p.op, "mul");
+        assert.ok(Math.min(p.a, p.b) <= 9 && Math.max(p.a, p.b) >= 13);
+      } else if (meta.id === "mul_2x2") {
+        assert.equal(p.op, "mul");
+        assert.ok(p.a >= 13 && p.a <= 89 && p.b >= 13 && p.b <= 89);
+        assert.ok(p.a !== p.b && p.a % 10 !== 0 && p.b % 10 !== 0);
+      } else if (meta.id === "squares_diff") {
+        assert.equal(p.op, "mul");
+        assert.ok(p.a === p.b || ((p.a + p.b) % 2 === 0 && ((p.a + p.b) / 2) % 5 === 0));
+      } else if (meta.id === "exact_div_sprint") {
+        assert.equal(p.op, "div");
+        assert.equal(p.a % p.b, 0);
+        assert.ok(p.b >= 12 && p.b <= 39);
+      } else if (meta.id === "sign_flip") {
+        assert.equal(p.op, "sub");
+      }
+    }
+  }
+
+  const patternCfg = buildPatternFocusConfig("3d_borrow", "sub", config);
+  for (let i = 0; i < 25; i += 1) {
+    const p = generateProblem(patternCfg);
+    assert.equal(p.op, "sub");
+    assert.ok(p.answer > 0);
+  }
+
+  const replayCfg = buildMistakeReplayConfig(
+    [
+      { op: "mul", a: 56, b: 23 },
+      { op: "sub", a: 184, b: 437 },
+    ],
+    config,
+  );
+  assert.equal(replayCfg.targetedDrillId, "mistake_replay");
+  assert.equal(replayCfg.ranges.sub.allowNegative, true);
+  const firstSeed = generateProblem(replayCfg, undefined, { seedIndex: 0 });
+  assert.equal(firstSeed.op, "mul");
+  assert.equal(firstSeed.a, 56);
+  assert.equal(firstSeed.b, 23);
+
+  console.log("==> 2c. Testing OT exams, quant interview tracks, MCQ distractors & SM-2...");
+  for (const exam of OT_EXAM_PRESETS) {
+    const examCfg = buildOtExamConfig(exam.id, config, { responseFormat: "mcq" });
+    for (let i = 0; i < 30; i += 1) {
+      const p = generateQuantOrStandardProblem(examCfg);
+      assert.ok(p.displayText.length > 0);
+      assert.ok(Number.isFinite(p.answer));
+      if (p.answerKind !== "comparison") {
+        assert.equal(p.mcqOptions?.length, 4);
+        assert.equal(p.mcqOptions?.filter((o) => o.isCorrect).length, 1);
+      }
+    }
+  }
+
+  for (const track of QUANT_TRACKS) {
+    const trackCfg = buildQuantTrackConfig(track.id, config);
+    for (let i = 0; i < 35; i += 1) {
+      const p = generateQuantOrStandardProblem(trackCfg);
+      assert.ok(p.displayText.length > 0);
+      assert.ok(Number.isFinite(p.answer));
+      assert.ok(p.trickOverride);
+      if (track.id === "quant_chained_audio") {
+        assert.ok(p.chainSteps && p.chainSteps.length >= 4);
+      }
+      const exactRes = evaluateQuantAnswer(p, p.answerDisplay && p.answerKind !== "estimate" ? p.answerDisplay : String(p.answer));
+      assert.equal(exactRes.isCorrect, true, `Expected answer ${p.answerDisplay ?? p.answer} to validate for ${p.displayText}`);
+    }
+  }
+
+  const estProblem = {
+    ...generateQuantOrStandardProblem(buildQuantTrackConfig("quant_estimation_ev", config)),
+    answer: 10000,
+    answerKind: "estimate" as const,
+    tolerancePct: 0.03,
+  };
+  assert.equal(evaluateQuantAnswer(estProblem, "10250").isCorrect, true);
+  assert.equal(evaluateQuantAnswer(estProblem, "10800").isCorrect, false);
+
+  const fracProb = {
+    ...generateQuantOrStandardProblem(buildQuantTrackConfig("quant_decimals_fracs", config)),
+    answer: 5 / 12,
+    answerKind: "fraction" as const,
+    answerDisplay: "5/12",
+  };
+  assert.equal(evaluateQuantAnswer(fracProb, "5/12").isCorrect, true);
+  assert.equal(evaluateQuantAnswer(fracProb, "10/24").isCorrect, true);
+
+  const mcq = buildAdversarialMcqOptions({
+    id: "t1",
+    op: "mul",
+    a: 56,
+    b: 23,
+    answer: 1288,
+    displayText: "56 × 23",
+    spokenText: "56 times 23",
+    patternTag: "2d×2d",
+  });
+  assert.equal(mcq.length, 4);
+  assert.equal(new Set(mcq.map((m) => m.label)).size, 4);
+  assert.equal(mcq.filter((m) => m.isCorrect).length, 1);
+
+  const card0 = updateSpacedCard(
+    null,
+    {
+      key: "mul:56:23",
+      promptText: "56 × 23",
+      expectedDisplay: "1288",
+      answer: 1288,
+      answerKind: "integer",
+      op: "mul",
+      a: 56,
+      b: 23,
+      patternTag: "2d×2d",
+      trickSummary: "1120 + 168",
+      status: "wrong",
+      isSlow: false,
+    },
+    "2026-12-14T10:00:00.000Z",
+  );
+  assert.equal(card0.box, 1);
+  assert.equal(card0.lapses, 1);
+  const card1 = updateSpacedCard(
+    card0,
+    {
+      key: "mul:56:23",
+      promptText: "56 × 23",
+      expectedDisplay: "1288",
+      answer: 1288,
+      answerKind: "integer",
+      op: "mul",
+      a: 56,
+      b: 23,
+      patternTag: "2d×2d",
+      trickSummary: "1120 + 168",
+      status: "correct",
+      isSlow: false,
+    },
+    "2026-12-14T10:01:00.000Z",
+  );
+  assert.equal(card1.box, 2);
+  assert.equal(card1.intervalDays, 1);
+
+  const splits = computeMinuteSplits(
+    [
+      { elapsedAtSec: 12, status: "correct", reactionMs: 1400 },
+      { elapsedAtSec: 35, status: "correct", reactionMs: 1600 },
+      { elapsedAtSec: 75, status: "correct", reactionMs: 2400 },
+      { elapsedAtSec: 110, status: "wrong", reactionMs: 2600 },
+    ],
+    120_000,
+  );
+  assert.equal(splits.length, 2);
+  const fatigue = computeFatigueSummary(splits);
+  assert.ok(fatigue && fatigue.decayPct > 0);
+  const bench = evaluateIndustryBenchmark({
+    preset: "targeted_ot_optiver_80",
+    correctCount: 62,
+    totalAttempts: 66,
+    netScore: 58,
+    passTarget: 55,
+    ppm: 7.75,
+    elapsedMs: 480_000,
+  });
+  assert.equal(bench.passed, true);
 
   console.log("==> 3. Testing error taxonomy & spoken transcript parser...");
   assert.equal(
@@ -88,7 +288,7 @@ async function run() {
     const store = new LocalJsonStore(tmpDir);
     const saved = await store.saveSessionWithAttempts({
       mode: "voice_keys",
-      preset: "desk_pro",
+      preset: "targeted_mul_2x2",
       format: "fixed",
       submissionMode: "enter",
       questionLimit: 3,
@@ -107,6 +307,8 @@ async function run() {
           mode: "voice_keys",
           reactionMs: 1850,
           processingMs: 920,
+          firstKeystrokeMs: 1120,
+          backspaceCount: 0,
         },
         {
           seq: 2,
@@ -118,6 +320,8 @@ async function run() {
           mode: "voice_keys",
           reactionMs: 3900,
           processingMs: 2800,
+          firstKeystrokeMs: 2400,
+          backspaceCount: 1,
         },
         {
           seq: 3,
@@ -129,6 +333,8 @@ async function run() {
           mode: "voice_keys",
           reactionMs: 4100,
           processingMs: 3100,
+          firstKeystrokeMs: 2950,
+          backspaceCount: 0,
         },
       ],
     });
@@ -137,6 +343,12 @@ async function run() {
     assert.equal(saved.session.wrongCount, 1);
     assert.equal(saved.session.slowCorrectCount, 1);
     assert.equal(saved.attempts[1].errorCategory, "off_by_10_power");
+    assert.equal(saved.attempts[0].firstKeystrokeMs, 1120);
+    assert.equal(saved.attempts[1].backspaceCount, 1);
+
+    const srDeck = await store.getSpacedDeck();
+    assert.ok(srDeck.length >= 2);
+    assert.ok(srDeck.some((c) => c.key === "mul:56:23" && c.box === 1));
 
     const issues = await store.getAttempts({ issueFilter: "issues" });
     assert.equal(issues.length, 2);

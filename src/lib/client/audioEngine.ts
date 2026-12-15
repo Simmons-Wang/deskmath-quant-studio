@@ -781,7 +781,29 @@ export function unlockAudioAndSpeechOnGesture(options?: {
   }
 }
 
-export function playCue(type: "hit" | "miss" | "tick", enabled: boolean): void {
+export type AudioCueType =
+  | "hit"
+  | "hit_streak"
+  | "slow"
+  | "miss"
+  | "skip"
+  | "key"
+  | "backspace"
+  | "reject"
+  | "tick";
+
+export function triggerHaptic(pattern: number | number[] = 8): void {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+    return;
+  }
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // ignore unsupported vibration context
+  }
+}
+
+export function playCue(type: AudioCueType, enabled: boolean): void {
   if (!enabled) return;
   const ctx = getAudioCtx();
   if (!ctx) return;
@@ -792,7 +814,31 @@ export function playCue(type: "hit" | "miss" | "tick", enabled: boolean): void {
   osc.connect(gain);
   gain.connect(ctx.destination);
 
-  if (type === "hit") {
+  if (type === "key") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.02);
+    gain.gain.setValueAtTime(0.024, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+    osc.start(now);
+    osc.stop(now + 0.025);
+  } else if (type === "backspace") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(210, now + 0.026);
+    gain.gain.setValueAtTime(0.028, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    osc.start(now);
+    osc.stop(now + 0.032);
+  } else if (type === "reject") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.exponentialRampToValueAtTime(130, now + 0.05);
+    gain.gain.setValueAtTime(0.04, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  } else if (type === "hit") {
     osc.type = "sine";
     osc.frequency.setValueAtTime(660, now);
     osc.frequency.exponentialRampToValueAtTime(880, now + 0.06);
@@ -800,6 +846,30 @@ export function playCue(type: "hit" | "miss" | "tick", enabled: boolean): void {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.start(now);
     osc.stop(now + 0.095);
+  } else if (type === "hit_streak") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(1046, now + 0.075);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  } else if (type === "slow") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(587, now + 0.07);
+    gain.gain.setValueAtTime(0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.start(now);
+    osc.stop(now + 0.105);
+  } else if (type === "skip") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(300, now + 0.055);
+    gain.gain.setValueAtTime(0.032, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.start(now);
+    osc.stop(now + 0.075);
   } else if (type === "miss") {
     osc.type = "triangle";
     osc.frequency.setValueAtTime(220, now);

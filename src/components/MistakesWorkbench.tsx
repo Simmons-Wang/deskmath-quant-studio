@@ -28,6 +28,7 @@ interface MistakesWorkbenchProps {
   sessionFilter: string;
   onClearSessionFilter: () => void;
   onAskCoachAboutAttempt: (attemptId: string, promptText?: string) => void;
+  onDrillMistakes?: () => Promise<void> | void;
   onAttemptUpdated: () => void;
 }
 
@@ -42,6 +43,7 @@ export function MistakesWorkbench({
   sessionFilter,
   onClearSessionFilter,
   onAskCoachAboutAttempt,
+  onDrillMistakes,
   onAttemptUpdated,
 }: MistakesWorkbenchProps) {
   const [issueFilter, setIssueFilter] = useState<
@@ -249,14 +251,25 @@ export function MistakesWorkbench({
               reflection notes, or sibling practice.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => void loadAttempts()}
-            disabled={loadingAttempts}
-          >
-            <RefreshCw size={14} aria-hidden="true" /> Refresh
-          </button>
+          <div className="toolbar">
+            {onDrillMistakes && attempts.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void onDrillMistakes()}
+              >
+                <Play size={14} aria-hidden="true" /> Drill Flagged Issues
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void loadAttempts()}
+              disabled={loadingAttempts}
+            >
+              <RefreshCw size={14} aria-hidden="true" /> Refresh
+            </button>
+          </div>
         </div>
 
         <div
@@ -477,18 +490,18 @@ export function MistakesWorkbench({
                             selectAttempt(att.id);
                           }}
                         >
-                          {formatProblemDisplay(att.op, att.a, att.b)}
+                          {att.promptText ?? formatProblemDisplay(att.op, att.a, att.b)}
                         </button>
                       </td>
                       <td className="mono">
                         {att.status === "wrong"
-                          ? (att.userAnswer ?? "—")
+                          ? (att.rawInput ?? att.userAnswer ?? "—")
                           : att.status === "correct"
-                            ? att.userAnswer
+                            ? (att.rawInput ?? att.userAnswer)
                             : att.status}
                       </td>
                       <td className="mono" style={{ fontWeight: 600 }}>
-                        {att.correctAnswer}
+                        {att.expectedDisplay ?? att.correctAnswer}
                       </td>
                       <td className="mono">
                         {(att.reactionMs / 1000).toFixed(2)}s
@@ -547,12 +560,13 @@ export function MistakesWorkbench({
           <div className="stack-lg" style={{ gap: "0.9rem" }}>
             <div>
               <h3 id="inspector-heading" className="section-title mono">
-                {formatProblemDisplay(
-                  selectedAttempt.op,
-                  selectedAttempt.a,
-                  selectedAttempt.b,
-                )}{" "}
-                = {selectedAttempt.correctAnswer}
+                {selectedAttempt.promptText ??
+                  formatProblemDisplay(
+                    selectedAttempt.op,
+                    selectedAttempt.a,
+                    selectedAttempt.b,
+                  )}{" "}
+                → {selectedAttempt.expectedDisplay ?? selectedAttempt.correctAnswer}
               </h3>
               <p className="section-sub">
                 {OP_LABEL[selectedAttempt.op]} ·{" "}
@@ -600,25 +614,38 @@ export function MistakesWorkbench({
             )}
 
             <div className="panel-subtle stack-lg" style={{ gap: "0.45rem" }}>
-              <strong style={{ fontSize: "0.9rem" }}>
-                Strategy: {selectedTrick.strategyName}
-              </strong>
-              <ol
-                style={{
-                  margin: 0,
-                  paddingInlineStart: "1.2rem",
-                  display: "grid",
-                  gap: "0.28rem",
-                  fontSize: "0.875rem",
-                }}
-              >
-                {selectedTrick.steps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
-              <p className="hint" style={{ color: "var(--text-secondary)" }}>
-                <strong>Habit Cue:</strong> {selectedTrick.shortcutTip}
-              </p>
+              {selectedAttempt.promptText ? (
+                <>
+                  <strong style={{ fontSize: "0.9rem" }}>
+                    Quant Shortcut / Rule
+                  </strong>
+                  <p style={{ fontSize: "0.875rem", margin: 0 }}>
+                    {selectedAttempt.trickSummary}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <strong style={{ fontSize: "0.9rem" }}>
+                    Strategy: {selectedTrick.strategyName}
+                  </strong>
+                  <ol
+                    style={{
+                      margin: 0,
+                      paddingInlineStart: "1.2rem",
+                      display: "grid",
+                      gap: "0.28rem",
+                      fontSize: "0.875rem",
+                    }}
+                  >
+                    {selectedTrick.steps.map((step, i) => (
+                      <li key={i}>{step}</li>
+                    ))}
+                  </ol>
+                  <p className="hint" style={{ color: "var(--text-secondary)" }}>
+                    <strong>Habit Cue:</strong> {selectedTrick.shortcutTip}
+                  </p>
+                </>
+              )}
             </div>
 
             {practiceProb && (

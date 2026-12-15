@@ -11,7 +11,112 @@ export type PresetId =
   | "zetamac_120"
   | "warmup_20"
   | "weakness_drill"
+  | "targeted"
   | "custom";
+
+export type AnswerKind = "integer" | "decimal" | "fraction" | "comparison" | "estimate";
+
+export type ResponseFormat = "numeric" | "mcq";
+
+export interface QuantMcqOption {
+  id: string;
+  label: string;
+  value: string;
+  isCorrect: boolean;
+  trapTag?: string;
+}
+
+export type OtExamId =
+  | "ot_optiver_80"
+  | "ot_optiver_20"
+  | "ot_flow_75"
+  | "ot_akuna_mixed";
+
+export type QuantTrackId =
+  | "quant_decimals_fracs"
+  | "quant_missing_compare"
+  | "quant_sequences"
+  | "quant_estimation_ev"
+  | "quant_chained_audio"
+  | "quant_options_desk"
+  | "spaced_review";
+
+export type ClassicTargetedDrillId =
+  | "carry_borrow"
+  | "mul_2x1_speed"
+  | "mul_2x2"
+  | "squares_diff"
+  | "shortcut_anchors"
+  | "exact_div_sprint"
+  | "sign_flip"
+  | "voice_retention";
+
+export type TargetedDrillId =
+  | ClassicTargetedDrillId
+  | "mistake_replay"
+  | "pattern_focus"
+  | OtExamId
+  | QuantTrackId;
+
+export interface ExamScoringRule {
+  correctPts: number;
+  wrongPts: number;
+  skipPts: number;
+  passTarget: number;
+  label: string;
+  strictHideAnswer: boolean;
+}
+
+export interface MinuteSplit {
+  minute: number;
+  attempted: number;
+  correct: number;
+  wrong: number;
+  accuracyPct: number;
+  meanMs: number;
+}
+
+export interface SpacedCard {
+  key: string;
+  promptText: string;
+  expectedDisplay: string;
+  answer: number;
+  answerKind: AnswerKind;
+  op: Operation;
+  a: number;
+  b: number;
+  patternTag: string;
+  trickSummary: string;
+  intervalDays: number;
+  easeFactor: number;
+  repetitions: number;
+  lapses: number;
+  box: 1 | 2 | 3 | 4 | 5;
+  dueAt: string;
+  lastReviewedAt: string;
+}
+
+export type TargetedDrillCategory = "speed" | "accuracy" | "voice" | "telemetry";
+
+export interface TargetedProblemSeed {
+  op: Operation;
+  a: number;
+  b: number;
+}
+
+export interface TargetedDrillMeta {
+  id: ClassicTargetedDrillId;
+  name: string;
+  subtitle: string;
+  category: Exclude<TargetedDrillCategory, "telemetry">;
+  example: string;
+  badge: string;
+  focusCue: string;
+  config: Omit<DrillConfig, "mode" | "blindVoiceMode" | "speechRate"> & {
+    recommendedMode?: TrainingMode;
+    recommendedBlindVoice?: boolean;
+  };
+}
 
 export type AttemptStatus = "correct" | "wrong" | "skipped" | "timeout";
 
@@ -58,6 +163,13 @@ export interface DrillConfig {
   ranges: OperationRanges;
   blindVoiceMode: boolean;
   speechRate: number;
+  targetedDrillId?: TargetedDrillId | null;
+  targetedDrillLabel?: string | null;
+  targetPatternTag?: string | null;
+  seededProblems?: TargetedProblemSeed[];
+  responseFormat?: ResponseFormat;
+  examRule?: ExamScoringRule | null;
+  seededSpacedCards?: SpacedCard[];
 }
 
 export interface MathProblem {
@@ -69,6 +181,15 @@ export interface MathProblem {
   displayText: string;
   spokenText: string;
   patternTag: string;
+  answerKind?: AnswerKind;
+  answerDisplay?: string;
+  acceptedAnswers?: string[];
+  tolerancePct?: number;
+  promptSubtitle?: string;
+  chainSteps?: string[];
+  mcqOptions?: QuantMcqOption[];
+  trickOverride?: TrickAnalysis;
+  srKey?: string;
 }
 
 export interface TrickAnalysis {
@@ -97,6 +218,16 @@ export interface AttemptInput {
   mode: TrainingMode;
   reactionMs: number;
   processingMs?: number | null;
+  firstKeystrokeMs?: number | null;
+  backspaceCount?: number;
+  promptText?: string | null;
+  expectedDisplay?: string | null;
+  correctAnswerOverride?: number | null;
+  answerKind?: AnswerKind;
+  patternTagOverride?: string | null;
+  trickSummaryOverride?: string | null;
+  elapsedAtSec?: number | null;
+  srKey?: string | null;
 }
 
 export interface SaveSessionInput {
@@ -111,6 +242,12 @@ export interface SaveSessionInput {
   allowNegative: boolean;
   elapsedMs: number;
   attempts: AttemptInput[];
+  netScore?: number | null;
+  scoringRule?: string | null;
+  passTarget?: number | null;
+  passed?: boolean | null;
+  responseFormat?: ResponseFormat;
+  minuteSplits?: MinuteSplit[];
 }
 
 export interface SessionRecord {
@@ -136,6 +273,12 @@ export interface SessionRecord {
   meanMs: number;
   medianMs: number;
   p90Ms: number;
+  netScore?: number | null;
+  scoringRule?: string | null;
+  passTarget?: number | null;
+  passed?: boolean | null;
+  responseFormat?: ResponseFormat;
+  minuteSplits?: MinuteSplit[];
 }
 
 export interface AttemptRecord {
@@ -153,6 +296,13 @@ export interface AttemptRecord {
   mode: TrainingMode;
   reactionMs: number;
   processingMs: number | null;
+  firstKeystrokeMs?: number | null;
+  backspaceCount?: number;
+  promptText?: string | null;
+  expectedDisplay?: string | null;
+  answerKind?: AnswerKind;
+  elapsedAtSec?: number | null;
+  srKey?: string | null;
   isSlow: boolean;
   errorCategory: ErrorCategory;
   patternTag: string;
@@ -163,11 +313,13 @@ export interface AttemptRecord {
 
 export interface RecommendedDrill {
   label: string;
-  preset: "weakness_drill" | "custom";
+  preset: "weakness_drill" | "custom" | "targeted";
   operations: Operation[];
   mode?: TrainingMode;
   operationWeights?: Partial<Record<Operation, number>>;
   targetMs?: number;
+  targetedDrillId?: TargetedDrillId;
+  targetPatternTag?: string;
 }
 
 export type CoachProvider = "builtin" | "gemini";
@@ -225,6 +377,8 @@ export interface OverviewStats {
   overallMeanMs: number;
   bestPpm: number;
   unreviewedIssuesCount: number;
+  dueReviewCount?: number;
+  spacedTotalCount?: number;
   opStats: OpStats[];
   modeStats: ModeStats[];
   errorBreakdown: Array<{ category: ErrorCategory; count: number }>;
@@ -284,7 +438,7 @@ export const ERROR_CATEGORY_LABEL: Record<ErrorCategory, string> = {
   slow_solve: "Slow Process Speed",
 };
 
-export const DRILL_PRESETS: Record<Exclude<PresetId, "custom">, PresetMeta> = {
+export const DRILL_PRESETS: Record<Exclude<PresetId, "custom" | "targeted">, PresetMeta> = {
   desk_pro: {
     id: "desk_pro",
     name: "Desk Pro (3-Digit & 2×2)",
@@ -371,6 +525,424 @@ export const DRILL_PRESETS: Record<Exclude<PresetId, "custom">, PresetMeta> = {
   },
 };
 
+export const TARGETED_DRILLS: TargetedDrillMeta[] = [
+  {
+    id: "carry_borrow",
+    name: "Carry & Borrow Stress",
+    subtitle: "3-digit additions & subtractions engineered to force carries and borrows",
+    category: "accuracy",
+    example: "478 + 367 · 704 − 368",
+    badge: "20 Q · 3.0s",
+    focusCue: "Accumulate left-to-right and look ahead 1 column for carries/borrows before typing.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "enter",
+      durationSec: 120,
+      questionCount: 20,
+      targetMs: 3000,
+      operations: ["add", "sub"],
+      ranges: {
+        add: { minA: 115, maxA: 599, minB: 115, maxB: 599 },
+        sub: { minA: 210, maxA: 899, minB: 115, maxB: 689, allowNegative: false },
+        mul: { minA: 13, maxA: 89, minB: 12, maxB: 49 },
+        div: { minDivisor: 11, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "mul_2x1_speed",
+    name: "2×1 Speed Engine",
+    subtitle: "High-frequency 2-digit × 1-digit mental reflex for rapid partial products",
+    category: "speed",
+    example: "78 × 7",
+    badge: "30 Q · 1.8s",
+    focusCue: "Lock the tens product first (70×7 = 490) and snap the units leg (+56 = 546).",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "exact_auto",
+      durationSec: 90,
+      questionCount: 30,
+      targetMs: 1800,
+      operations: ["mul"],
+      ranges: {
+        add: { minA: 110, maxA: 599, minB: 110, maxB: 599 },
+        sub: { minA: 120, maxA: 899, minB: 110, maxB: 599, allowNegative: false },
+        mul: { minA: 13, maxA: 99, minB: 3, maxB: 9 },
+        div: { minDivisor: 11, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "mul_2x2",
+    name: "2×2 Core Multiplication",
+    subtitle: "Full 2-digit × 2-digit desk staples avoiding trivial multiples of 10 or 11",
+    category: "accuracy",
+    example: "56 × 23",
+    badge: "20 Q · 4.2s",
+    focusCue: "Hold the major tens leg cleanly in working memory before computing the units leg.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "enter",
+      durationSec: 180,
+      questionCount: 20,
+      targetMs: 4200,
+      operations: ["mul"],
+      ranges: {
+        add: { minA: 110, maxA: 599, minB: 110, maxB: 599 },
+        sub: { minA: 120, maxA: 899, minB: 110, maxB: 599, allowNegative: false },
+        mul: { minA: 13, maxA: 89, minB: 13, maxB: 89 },
+        div: { minDivisor: 11, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "squares_diff",
+    name: "Squares & Difference of Squares",
+    subtitle: "2-digit squares and symmetric (m−d)(m+d) pairs around clean multiples of 5",
+    category: "speed",
+    example: "47 × 53 · 65 × 65",
+    badge: "20 Q · 2.6s",
+    focusCue: "Spot the midpoint m immediately: compute m² − d² instead of brute-force 2×2 splitting.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "exact_auto",
+      durationSec: 120,
+      questionCount: 20,
+      targetMs: 2600,
+      operations: ["mul"],
+      ranges: {
+        add: { minA: 110, maxA: 599, minB: 110, maxB: 599 },
+        sub: { minA: 120, maxA: 899, minB: 110, maxB: 599, allowNegative: false },
+        mul: { minA: 13, maxA: 99, minB: 13, maxB: 99 },
+        div: { minDivisor: 11, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "shortcut_anchors",
+    name: "×11, ×25 & Near-100 Anchors",
+    subtitle: "Pattern recognition for ×11 sandwich, ×25/×5 halving, and ±1/±2 near-ten anchors",
+    category: "speed",
+    example: "68 × 11 · 44 × 25 · 37 × 99",
+    badge: "25 Q · 2.4s",
+    focusCue: "Scan both operands for structural shortcuts before touching standard distribution.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "exact_auto",
+      durationSec: 120,
+      questionCount: 25,
+      targetMs: 2400,
+      operations: ["mul"],
+      ranges: {
+        add: { minA: 110, maxA: 599, minB: 110, maxB: 599 },
+        sub: { minA: 120, maxA: 899, minB: 110, maxB: 599, allowNegative: false },
+        mul: { minA: 11, maxA: 102, minB: 11, maxB: 99 },
+        div: { minDivisor: 11, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "exact_div_sprint",
+    name: "Exact Division & Units Anchor",
+    subtitle: "2-digit divisor quotients solved by leading-tens bracket + units signature",
+    category: "accuracy",
+    example: "1288 ÷ 23",
+    badge: "20 Q · 3.6s",
+    focusCue: "Bracket 10×/50× multiples of the divisor, then confirm the units digit on the remainder.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "enter",
+      durationSec: 150,
+      questionCount: 20,
+      targetMs: 3600,
+      operations: ["div"],
+      ranges: {
+        add: { minA: 110, maxA: 599, minB: 110, maxB: 599 },
+        sub: { minA: 120, maxA: 899, minB: 110, maxB: 599, allowNegative: false },
+        mul: { minA: 13, maxA: 89, minB: 12, maxB: 49 },
+        div: { minDivisor: 12, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "sign_flip",
+    name: "Sign-Flip & Negative Gaps",
+    subtitle: "70% negative-result subtractions to eliminate sign inversion under pressure",
+    category: "accuracy",
+    example: "184 − 437 = −253",
+    badge: "20 Q · 2.8s",
+    focusCue: "If left < right, enter the minus sign immediately, then compute (right − left) left-to-right.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "enter",
+      durationSec: 120,
+      questionCount: 20,
+      targetMs: 2800,
+      operations: ["sub"],
+      ranges: {
+        add: { minA: 110, maxA: 599, minB: 110, maxB: 599 },
+        sub: { minA: 25, maxA: 680, minB: 25, maxB: 680, allowNegative: true },
+        mul: { minA: 13, maxA: 89, minB: 12, maxB: 49 },
+        div: { minDivisor: 11, maxDivisor: 39, minQuotient: 12, maxQuotient: 89 },
+      },
+    },
+  },
+  {
+    id: "voice_retention",
+    name: "Auditory Working Memory",
+    subtitle: "Blind audio prompts across mixed ops to train desk-call retention without peeking",
+    category: "voice",
+    example: "Audio · 154 + 353",
+    badge: "15 Q · Blind Audio",
+    focusCue: "Start computing the hundreds/tens leg while the second operand is still being spoken.",
+    config: {
+      preset: "targeted",
+      format: "fixed",
+      submissionMode: "enter",
+      durationSec: 120,
+      questionCount: 15,
+      targetMs: 4200,
+      operations: ["add", "sub", "mul", "div"],
+      recommendedMode: "voice_keys",
+      recommendedBlindVoice: true,
+      ranges: {
+        add: { minA: 35, maxA: 450, minB: 35, maxB: 450 },
+        sub: { minA: 50, maxA: 450, minB: 35, maxB: 400, allowNegative: false },
+        mul: { minA: 12, maxA: 49, minB: 4, maxB: 19 },
+        div: { minDivisor: 4, maxDivisor: 19, minQuotient: 12, maxQuotient: 45 },
+      },
+    },
+  },
+];
+
+export function getTargetedDrillMeta(
+  id: TargetedDrillId | null | undefined,
+): TargetedDrillMeta | null {
+  if (!id || id === "mistake_replay" || id === "pattern_focus") return null;
+  return TARGETED_DRILLS.find((d) => d.id === id) ?? null;
+}
+
+export function canConfigProduceNegative(config: DrillConfig): boolean {
+  if (config.ranges.sub.allowNegative) return true;
+  if (
+    config.targetedDrillId === "sign_flip" ||
+    config.targetedDrillId === "ot_optiver_80" ||
+    config.targetedDrillId === "ot_optiver_20" ||
+    config.targetedDrillId === "ot_flow_75" ||
+    config.targetedDrillId === "ot_akuna_mixed" ||
+    config.targetedDrillId === "quant_decimals_fracs" ||
+    config.targetedDrillId === "quant_missing_compare" ||
+    config.targetedDrillId === "quant_sequences" ||
+    config.targetedDrillId === "quant_chained_audio" ||
+    config.targetedDrillId === "quant_options_desk"
+  ) {
+    return true;
+  }
+  if (config.targetPatternTag?.includes("negative")) return true;
+  if (config.seededProblems?.some((seed) => computeExpectedAnswer(seed.op, seed.a, seed.b) < 0)) {
+    return true;
+  }
+  if (config.seededSpacedCards?.some((c) => c.answer < 0)) {
+    return true;
+  }
+  return false;
+}
+
+export function formatPresetLabel(preset: string): string {
+  if (preset in DRILL_PRESETS) {
+    return DRILL_PRESETS[preset as Exclude<PresetId, "custom" | "targeted">].name;
+  }
+  if (preset === "custom") return "Custom Drill";
+  if (preset === "targeted") return "Targeted Drill";
+  if (preset.startsWith("targeted_")) {
+    const id = preset.slice("targeted_".length) as TargetedDrillId;
+    const extendedLabels: Partial<Record<TargetedDrillId, string>> = {
+      mistake_replay: "Mistake & Slow-Solve Replay",
+      pattern_focus: "Weak-Pattern Focus",
+      ot_optiver_80: "Optiver 80-in-8 OT",
+      ot_optiver_20: "Optiver 20Q Mini OT",
+      ot_flow_75: "Flow Traders 75-in-10 OT",
+      ot_akuna_mixed: "Akuna / IMC Mixed OT",
+      quant_decimals_fracs: "Decimals, Fractions & % / bps",
+      quant_missing_compare: "Missing-Operand & Comparisons",
+      quant_sequences: "Number Sequences",
+      quant_estimation_ev: "Estimation, Roots & Quick EV",
+      quant_chained_audio: "Chained Running-Total",
+      quant_options_desk: "Options & Desk Quick Math",
+      spaced_review: "Spaced Review (SM-2)",
+    };
+    if (extendedLabels[id]) return extendedLabels[id] as string;
+    const meta = getTargetedDrillMeta(id);
+    if (meta) return meta.name;
+  }
+  return preset.replace(/_/g, " ");
+}
+
+export function formatPatternLabel(patternTag: string): string {
+  const staticLabels: Record<string, string> = {
+    "3d+3d_carry": "3d+3d Carry",
+    "3d+2d_carry": "3d+2d Carry",
+    "2d+2d_carry": "2d+2d Carry",
+    "3d+3d_clean": "3d+3d Clean",
+    "3d_borrow": "3d Borrow",
+    "2d_borrow": "2d Borrow",
+    "3d-3d_negative": "3d−3d Negative",
+    "2d-2d_negative": "2d−2d Negative",
+    square_2d: "2-Digit Squares",
+    square_3d: "3-Digit Squares",
+    diff_of_squares: "m² − d² Pairs",
+    mul_by_11: "×11 Sandwich",
+    mul_by_25: "×25 Quarter-Shift",
+    "2d×2d": "2d × 2d Core",
+    "2d×1d": "2d × 1d Speed",
+    exact_div_2d: "2-Digit Exact Div",
+    exact_div_1d: "1-Digit Exact Div",
+    decimal_mul: "Decimal Multiplication",
+    decimal_div: "Decimal Division",
+    fraction_ops: "Fraction Arithmetic",
+    pct_bps: "Percentages & bps",
+    missing_operand: "Missing-Operand Solve",
+    fast_compare: "Fast Comparison",
+    seq_2nd_diff: "2nd-Order Sequence",
+    seq_3rd_diff: "3rd-Order Sequence",
+    seq_interleaved: "Interleaved Sequence",
+    seq_geom_shift: "Geometric + Shift Sequence",
+    seq_squares_cubes: "Power Offset Sequence",
+    seq_alt_ops: "Alternating-Op Sequence",
+    estimate_prod_ratio: "Fermi Estimation (±3%/5%)",
+    roots_powers_logs: "Powers, Roots & Logs",
+    quick_ev_odds: "Quick EV & Odds",
+    chained_running: "Chained Running Total",
+    options_pcp: "Put-Call Parity",
+    options_straddle: "ATM Straddle Approx",
+    options_delta_gamma: "Delta / Gamma P&L",
+    options_vig_prob: "Implied Prob & Vig",
+  };
+  if (staticLabels[patternTag]) return staticLabels[patternTag];
+  return patternTag.replace(/_/g, " ");
+}
+
+export function buildTargetedDrillConfig(
+  drillId: ClassicTargetedDrillId,
+  prevConfig: DrillConfig,
+): DrillConfig {
+  const meta = getTargetedDrillMeta(drillId);
+  if (!meta) return prevConfig;
+  const cloned = structuredClone(meta.config);
+  const { recommendedMode, recommendedBlindVoice, ...baseConfig } = cloned;
+
+  let nextMode = prevConfig.mode;
+  if (recommendedMode) {
+    nextMode = prevConfig.mode === "voice_handsfree" ? "voice_handsfree" : recommendedMode;
+  }
+
+  return {
+    ...baseConfig,
+    mode: nextMode,
+    blindVoiceMode:
+      recommendedBlindVoice !== undefined ? recommendedBlindVoice : prevConfig.blindVoiceMode,
+    speechRate: prevConfig.speechRate,
+    targetedDrillId: drillId,
+    targetedDrillLabel: meta.name,
+    targetPatternTag: null,
+    seededProblems: undefined,
+  };
+}
+
+export function buildMistakeReplayConfig(
+  issues: Array<Pick<AttemptRecord, "op" | "a" | "b">>,
+  prevConfig: DrillConfig,
+): DrillConfig {
+  const seen = new Set<string>();
+  const uniqueIssues: TargetedProblemSeed[] = [];
+  for (const item of issues) {
+    const key = `${item.op}:${item.a}:${item.b}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueIssues.push({ op: item.op, a: item.a, b: item.b });
+    if (uniqueIssues.length >= 10) break;
+  }
+
+  const seededProblems: TargetedProblemSeed[] = [];
+  for (const seed of uniqueIssues) {
+    seededProblems.push(seed);
+    const sibling = generateSimilarProblem(seed.op, seed.a, seed.b);
+    seededProblems.push({ op: sibling.op, a: sibling.a, b: sibling.b });
+    if (seededProblems.length >= 20) break;
+  }
+
+  const opsSet = new Set<Operation>(seededProblems.map((s) => s.op));
+  const operations: Operation[] =
+    opsSet.size > 0 ? Array.from(opsSet) : ["add", "sub", "mul", "div"];
+  const hasNegative = seededProblems.some(
+    (s) => computeExpectedAnswer(s.op, s.a, s.b) < 0,
+  );
+
+  const base = structuredClone(DRILL_PRESETS.weakness_drill.config);
+  return {
+    ...base,
+    preset: "targeted",
+    format: "fixed",
+    submissionMode: "enter",
+    questionCount: Math.max(1, seededProblems.length),
+    operations,
+    ranges: {
+      ...base.ranges,
+      sub: {
+        ...base.ranges.sub,
+        allowNegative: hasNegative || prevConfig.ranges.sub.allowNegative,
+      },
+    },
+    mode: prevConfig.mode,
+    blindVoiceMode: prevConfig.blindVoiceMode,
+    speechRate: prevConfig.speechRate,
+    targetMs: prevConfig.targetMs,
+    targetedDrillId: "mistake_replay",
+    targetedDrillLabel: "Mistake & Slow-Solve Replay",
+    targetPatternTag: null,
+    seededProblems,
+  };
+}
+
+export function buildPatternFocusConfig(
+  patternTag: string,
+  op: Operation,
+  prevConfig: DrillConfig,
+): DrillConfig {
+  const base = structuredClone(DRILL_PRESETS.desk_pro.config);
+  const allowNegative = patternTag.includes("negative");
+  return {
+    ...base,
+    preset: "targeted",
+    format: "fixed",
+    submissionMode: "enter",
+    questionCount: 15,
+    operations: [op],
+    ranges: {
+      ...base.ranges,
+      sub: {
+        ...base.ranges.sub,
+        allowNegative,
+      },
+    },
+    mode: prevConfig.mode,
+    blindVoiceMode: prevConfig.blindVoiceMode,
+    speechRate: prevConfig.speechRate,
+    targetMs: prevConfig.targetMs,
+    targetedDrillId: "pattern_focus",
+    targetedDrillLabel: `Pattern · ${formatPatternLabel(patternTag)}`,
+    targetPatternTag: patternTag,
+    seededProblems: undefined,
+  };
+}
+
 export function createDefaultDrillConfig(): DrillConfig {
   return {
     ...structuredClone(DRILL_PRESETS.desk_pro.config),
@@ -430,7 +1002,17 @@ export function classifyPatternTag(op: Operation, a: number, b: number): string 
   }
 
   if (op === "mul") {
+    if (absA === absB) return `square_${digitsA}d`;
     if (absB === 11 || absA === 11) return "mul_by_11";
+    if (absB === 25 || absA === 25) return "mul_by_25";
+    if (
+      (absA + absB) % 2 === 0 &&
+      Math.abs(absA - absB) >= 2 &&
+      Math.abs(absA - absB) <= 10 &&
+      ((absA + absB) / 2) % 5 === 0
+    ) {
+      return "diff_of_squares";
+    }
     if (absB % 5 === 0 || absA % 5 === 0) return `${digitsA}d×${digitsB}d_mult5`;
     return `${Math.max(digitsA, digitsB)}d×${Math.min(digitsA, digitsB)}d`;
   }
@@ -455,19 +1037,279 @@ export function formatProblemSpoken(op: Operation, a: number, b: number): string
   }
 }
 
-export function generateProblem(config: DrillConfig, excludeKey?: string): MathProblem {
+function buildProblem(op: Operation, a: number, b: number, idSuffix?: string): MathProblem {
+  const answer = computeExpectedAnswer(op, a, b);
+  return {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${idSuffix ?? ""}`,
+    op,
+    a,
+    b,
+    answer,
+    displayText: formatProblemDisplay(op, a, b),
+    spokenText: formatProblemSpoken(op, a, b),
+    patternTag: classifyPatternTag(op, a, b),
+  };
+}
+
+function generatePatternTargetedPair(
+  patternTag: string,
+  fallbackOp: Operation,
+): { op: Operation; a: number; b: number } | null {
+  if (patternTag === "3d+3d_carry" || patternTag === "2d+2d_carry" || patternTag === "3d+2d_carry") {
+    const is2d = patternTag.startsWith("2d+2d");
+    const minA = is2d ? 18 : 115;
+    const maxA = is2d ? 96 : 599;
+    const minB = patternTag === "3d+2d_carry" ? 18 : minA;
+    const maxB = patternTag === "3d+2d_carry" ? 96 : maxA;
+    for (let i = 0; i < 30; i += 1) {
+      const a = randomInt(minA, maxA);
+      const b = randomInt(minB, maxB);
+      if (classifyPatternTag("add", a, b).endsWith("_carry")) {
+        return { op: "add", a, b };
+      }
+    }
+    return { op: "add", a: is2d ? 68 : 278, b: is2d ? 47 : 367 };
+  }
+
+  if (patternTag === "3d_borrow" || patternTag === "2d_borrow") {
+    const is2d = patternTag === "2d_borrow";
+    for (let i = 0; i < 30; i += 1) {
+      const a = randomInt(is2d ? 31 : 210, is2d ? 98 : 899);
+      const b = randomInt(is2d ? 14 : 115, a - 7);
+      if (classifyPatternTag("sub", a, b).endsWith("_borrow")) {
+        return { op: "sub", a, b };
+      }
+    }
+    return { op: "sub", a: is2d ? 72 : 504, b: is2d ? 38 : 268 };
+  }
+
+  if (patternTag === "3d-3d_negative" || patternTag === "2d-2d_negative") {
+    const is2d = patternTag.startsWith("2d");
+    const lo = is2d ? 14 : 115;
+    const hi = is2d ? 96 : 680;
+    const small = randomInt(lo, hi - 15);
+    const large = randomInt(small + 8, hi);
+    return { op: "sub", a: small, b: large };
+  }
+
+  if (patternTag === "square_2d" || patternTag === "square_3d") {
+    const n = patternTag === "square_3d" ? randomInt(101, 149) : randomInt(13, 98);
+    return { op: "mul", a: n, b: n };
+  }
+
+  if (patternTag === "diff_of_squares") {
+    const mids = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 75, 80, 90];
+    const mid = mids[randomInt(0, mids.length - 1)];
+    const d = randomInt(1, 5);
+    const left = mid - d;
+    const right = mid + d;
+    return Math.random() < 0.5 ? { op: "mul", a: left, b: right } : { op: "mul", a: right, b: left };
+  }
+
+  if (patternTag === "mul_by_11") {
+    const other = randomInt(14, 98);
+    return Math.random() < 0.5 ? { op: "mul", a: other, b: 11 } : { op: "mul", a: 11, b: other };
+  }
+
+  if (patternTag === "mul_by_25") {
+    const other = randomInt(3, 24) * 4;
+    return Math.random() < 0.5 ? { op: "mul", a: other, b: 25 } : { op: "mul", a: 25, b: other };
+  }
+
+  if (patternTag === "2d×2d") {
+    let a = randomInt(13, 89);
+    let b = randomInt(13, 89);
+    if (a % 10 === 0) a += 3;
+    if (b % 10 === 0) b += 4;
+    if (a === b) b += 2;
+    return { op: "mul", a, b };
+  }
+
+  if (patternTag === "2d×1d") {
+    let a = randomInt(13, 98);
+    if (a % 10 === 0) a += 3;
+    const b = [3, 4, 6, 7, 8, 9][randomInt(0, 5)];
+    return Math.random() < 0.25 ? { op: "mul", a: b, b: a } : { op: "mul", a, b };
+  }
+
+  if (patternTag === "exact_div_2d" || patternTag === "exact_div_1d") {
+    const is1d = patternTag === "exact_div_1d";
+    const divisor = is1d ? randomInt(3, 9) : randomInt(12, 39);
+    const quotient = randomInt(12, 89);
+    return { op: "div", a: divisor * quotient, b: divisor };
+  }
+
+  void fallbackOp;
+  return null;
+}
+
+function generateTargetedPair(
+  config: DrillConfig,
+  seedIndex?: number,
+): { op: Operation; a: number; b: number } | null {
+  const drillId = config.targetedDrillId;
+  if (!drillId) return null;
+
+  if (drillId === "mistake_replay") {
+    const seeds = config.seededProblems ?? [];
+    if (seeds.length > 0) {
+      if (seedIndex !== undefined && seedIndex >= 0 && seedIndex < seeds.length) {
+        return seeds[seedIndex];
+      }
+      const pick = seeds[randomInt(0, seeds.length - 1)];
+      const sim = generateSimilarProblem(pick.op, pick.a, pick.b);
+      return { op: sim.op, a: sim.a, b: sim.b };
+    }
+    return null;
+  }
+
+  if (drillId === "pattern_focus" && config.targetPatternTag) {
+    return generatePatternTargetedPair(
+      config.targetPatternTag,
+      config.operations[0] ?? "mul",
+    );
+  }
+
+  if (drillId === "carry_borrow") {
+    if (Math.random() < 0.5) {
+      for (let i = 0; i < 30; i += 1) {
+        const a = randomInt(115, 599);
+        const b = randomInt(115, 599);
+        const onesCarry = (a % 10) + (b % 10) >= 10;
+        const tensCarry =
+          Math.floor((a % 100) / 10) + Math.floor((b % 100) / 10) + (onesCarry ? 1 : 0) >= 10;
+        if (onesCarry || tensCarry) {
+          return { op: "add", a, b };
+        }
+      }
+      return { op: "add", a: 478, b: 367 };
+    }
+    for (let i = 0; i < 30; i += 1) {
+      const a = randomInt(210, 899);
+      const b = randomInt(115, Math.min(689, a - 12));
+      const onesBorrow = a % 10 < b % 10;
+      const tensBorrow = Math.floor((a % 100) / 10) < Math.floor((b % 100) / 10);
+      if (onesBorrow || tensBorrow) {
+        return { op: "sub", a, b };
+      }
+    }
+    return { op: "sub", a: 704, b: 368 };
+  }
+
+  if (drillId === "mul_2x1_speed") {
+    let a = randomInt(13, 99);
+    if (a % 10 === 0) a += randomInt(1, 9);
+    const singlePool = [3, 4, 6, 7, 8, 9, 7, 8, 9, 5];
+    const b = singlePool[randomInt(0, singlePool.length - 1)];
+    return Math.random() < 0.3 ? { op: "mul", a: b, b: a } : { op: "mul", a, b };
+  }
+
+  if (drillId === "mul_2x2") {
+    const pickNonTrivial = (exclude?: number) => {
+      for (let i = 0; i < 30; i += 1) {
+        const n = randomInt(13, 89);
+        if (n % 10 !== 0 && n !== 11 && n !== exclude) return n;
+      }
+      return exclude === 56 ? 23 : 56;
+    };
+    const a = pickNonTrivial();
+    const b = pickNonTrivial(a);
+    return { op: "mul", a, b };
+  }
+
+  if (drillId === "squares_diff") {
+    if (Math.random() < 0.5) {
+      let n = randomInt(13, 99);
+      if (n % 10 === 0) n += randomInt(1, 9);
+      return { op: "mul", a: n, b: n };
+    }
+    const mids = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 75, 80, 90];
+    const mid = mids[randomInt(0, mids.length - 1)];
+    const d = randomInt(1, Math.min(5, mid - 11));
+    const left = mid - d;
+    const right = mid + d;
+    return Math.random() < 0.5 ? { op: "mul", a: left, b: right } : { op: "mul", a: right, b: left };
+  }
+
+  if (drillId === "shortcut_anchors") {
+    const bucket = randomInt(0, 2);
+    if (bucket === 0) {
+      const other = Math.random() < 0.7 ? randomInt(14, 98) : randomInt(112, 389);
+      return Math.random() < 0.5 ? { op: "mul", a: other, b: 11 } : { op: "mul", a: 11, b: other };
+    }
+    if (bucket === 1) {
+      if (Math.random() < 0.55) {
+        const other = randomInt(3, 24) * 4;
+        return Math.random() < 0.5 ? { op: "mul", a: other, b: 25 } : { op: "mul", a: 25, b: other };
+      }
+      let even = randomInt(7, 44) * 2;
+      if (even % 10 === 0) even += 2;
+      const mult5 = Math.random() < 0.5 ? 5 : 15;
+      return Math.random() < 0.5 ? { op: "mul", a: even, b: mult5 } : { op: "mul", a: mult5, b: even };
+    }
+    const anchors = [19, 21, 29, 31, 39, 41, 49, 51, 59, 61, 69, 71, 79, 81, 89, 91, 98, 99, 101, 102];
+    const anchor = anchors[randomInt(0, anchors.length - 1)];
+    let other = randomInt(13, 89);
+    if (other % 10 === 0) other += 3;
+    return Math.random() < 0.5 ? { op: "mul", a: other, b: anchor } : { op: "mul", a: anchor, b: other };
+  }
+
+  if (drillId === "exact_div_sprint") {
+    let divisor = randomInt(12, 39);
+    if (divisor === 20 || divisor === 30) divisor += 3;
+    let quotient = randomInt(12, 89);
+    if (quotient % 10 === 0) quotient += randomInt(1, 9);
+    return { op: "div", a: divisor * quotient, b: divisor };
+  }
+
+  if (drillId === "sign_flip") {
+    const gap = randomInt(12, 420);
+    if (Math.random() < 0.7) {
+      const a = randomInt(25, 680 - gap);
+      return { op: "sub", a, b: a + gap };
+    }
+    const b = randomInt(25, 680 - gap);
+    return { op: "sub", a: b + gap, b };
+  }
+
+  return null;
+}
+
+export function generateProblem(
+  config: DrillConfig,
+  excludeKey?: string,
+  options?: { seedIndex?: number },
+): MathProblem {
+  if (
+    config.targetedDrillId === "mistake_replay" &&
+    config.seededProblems &&
+    options?.seedIndex !== undefined &&
+    options.seedIndex >= 0 &&
+    options.seedIndex < config.seededProblems.length
+  ) {
+    const seed = config.seededProblems[options.seedIndex];
+    return buildProblem(seed.op, seed.a, seed.b);
+  }
+
+  const maxTries = config.targetedDrillId === "pattern_focus" ? 40 : 12;
   let attempt = 0;
-  while (attempt < 12) {
+  while (attempt < maxTries) {
     attempt += 1;
+
+    const targetedPair = generateTargetedPair(config, options?.seedIndex);
+    if (targetedPair) {
+      const key = `${targetedPair.op}:${targetedPair.a}:${targetedPair.b}`;
+      if (key === excludeKey && attempt < maxTries - 2) continue;
+      return buildProblem(targetedPair.op, targetedPair.a, targetedPair.b);
+    }
+
     const op = pickWeightedOperation(config.operations, config.operationWeights);
     let a = 0;
     let b = 0;
-    let answer = 0;
 
     if (op === "add") {
       a = randomInt(config.ranges.add.minA, config.ranges.add.maxA);
       b = randomInt(config.ranges.add.minB, config.ranges.add.maxB);
-      answer = a + b;
     } else if (op === "sub") {
       const rawA = randomInt(config.ranges.sub.minA, config.ranges.sub.maxA);
       const rawB = randomInt(config.ranges.sub.minB, config.ranges.sub.maxB);
@@ -480,14 +1322,12 @@ export function generateProblem(config: DrillConfig, excludeKey?: string): MathP
         b = Math.min(rawA, rawB);
         if (a === b) a += randomInt(3, 27);
       }
-      answer = a - b;
     } else if (op === "mul") {
       a = randomInt(config.ranges.mul.minA, config.ranges.mul.maxA);
       b = randomInt(config.ranges.mul.minB, config.ranges.mul.maxB);
       if (Math.random() < 0.5) {
         [a, b] = [b, a];
       }
-      answer = a * b;
     } else {
       const divisor = Math.max(
         2,
@@ -499,34 +1339,24 @@ export function generateProblem(config: DrillConfig, excludeKey?: string): MathP
       );
       a = divisor * quotient;
       b = divisor;
-      answer = quotient;
+    }
+
+    if (
+      config.targetedDrillId === "pattern_focus" &&
+      config.targetPatternTag &&
+      attempt < maxTries - 2 &&
+      classifyPatternTag(op, a, b) !== config.targetPatternTag
+    ) {
+      continue;
     }
 
     const key = `${op}:${a}:${b}`;
-    if (key === excludeKey && attempt < 10) continue;
+    if (key === excludeKey && attempt < maxTries - 2) continue;
 
-    return {
-      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      op,
-      a,
-      b,
-      answer,
-      displayText: formatProblemDisplay(op, a, b),
-      spokenText: formatProblemSpoken(op, a, b),
-      patternTag: classifyPatternTag(op, a, b),
-    };
+    return buildProblem(op, a, b);
   }
 
-  return {
-    id: `${Date.now().toString(36)}-fb`,
-    op: "add",
-    a: 154,
-    b: 353,
-    answer: 507,
-    displayText: "154 + 353",
-    spokenText: "154 plus 353",
-    patternTag: "3d+3d_carry",
-  };
+  return buildProblem("add", 154, 353, "-fb");
 }
 
 export function generateSimilarProblem(
@@ -749,6 +1579,53 @@ export function analyzeProblemTrick(
   }
 
   if (op === "mul") {
+    if (a === b && a >= 11) {
+      if (a % 10 === 5) {
+        const k = Math.floor(a / 10);
+        const head = k * (k + 1);
+        return {
+          strategyName: "Ends-in-5 Square Rule",
+          steps: [
+            `Take tens prefix ${k}: compute ${k} × ${k + 1} = ${head}.`,
+            `Append 25 → ${answer}.`,
+          ],
+          shortcutTip:
+            "For any number ending in 5, multiply the leading digit(s) k by (k+1) and append 25.",
+          summary: `${k}×${k + 1} | 25 → ${answer}`,
+        };
+      }
+      const round = Math.round(a / 10) * 10;
+      const d = Math.abs(a - round);
+      const partner = 2 * a - round;
+      const base = round * partner;
+      return {
+        strategyName: "Square Anchor (n² = (n−d)(n+d) + d²)",
+        steps: [
+          `Shift ${a} by ±${d} to nearest ten ${round} and partner ${partner}.`,
+          `Multiply clean pair: ${round} × ${partner} = ${base}.`,
+          `Add d² (${d}² = ${d * d}): ${base} + ${d * d} = ${answer}.`,
+        ],
+        shortcutTip:
+          "Never compute a 2-digit square by distribution — shift to the nearest multiple of 10 and add d².",
+        summary: `${round}×${partner} + ${d * d} = ${answer}`,
+      };
+    }
+
+    if ((a === 25 && b % 4 === 0) || (b === 25 && a % 4 === 0)) {
+      const other = a === 25 ? b : a;
+      const quarters = other / 4;
+      return {
+        strategyName: "Quarter & Shift (×25)",
+        steps: [
+          `Divide ${other} by 4: ${other} ÷ 4 = ${quarters}.`,
+          `Shift two decimal places (×100): ${quarters} × 100 = ${answer}.`,
+        ],
+        shortcutTip:
+          "Since 25 = 100 ÷ 4, divide the other factor by 4 and append two zeros (or 25/50/75 for remainders).",
+        summary: `(${other} ÷ 4) × 100 = ${answer}`,
+      };
+    }
+
     if (a === 11 || b === 11) {
       const other = a === 11 ? b : a;
       if (other >= 10 && other <= 99) {

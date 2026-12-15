@@ -14,15 +14,29 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  buildMistakeReplayConfig,
+  buildPatternFocusConfig,
+  buildTargetedDrillConfig,
   createDefaultDrillConfig,
   DRILL_PRESETS,
+  formatPatternLabel,
+  getTargetedDrillMeta,
+  type ClassicTargetedDrillId,
   type DrillConfig,
+  type Operation,
   type OverviewStats,
   type PublicAuthConfig,
   type PublicSettings,
   type RecommendedDrill,
+  type SpacedCard,
   type WeaknessProfile,
 } from "@/lib/math";
+import {
+  buildOtExamConfig,
+  buildQuantTrackConfig,
+  getOtExamMeta,
+  getQuantTrackMeta,
+} from "@/lib/quantDrills";
 import { api, setAuthTokenGetter } from "@/lib/client/api";
 import {
   getFirebaseClientAuth,
@@ -109,6 +123,7 @@ export function DeskMathStudio() {
   });
   const [overview, setOverview] = useState<OverviewStats | null>(null);
   const [weakness, setWeakness] = useState<WeaknessProfile | null>(null);
+  const [spacedCards, setSpacedCards] = useState<SpacedCard[]>([]);
   const [backendError, setBackendError] = useState<string | null>(null);
 
   const [sessionFilter, setSessionFilter] = useState<string>("");
@@ -188,16 +203,18 @@ export function DeskMathStudio() {
 
   const refreshTelemetry = useCallback(async () => {
     try {
-      const [ov, wk, st, gs] = await Promise.all([
+      const [ov, wk, st, gs, sr] = await Promise.all([
         api.getOverview(),
         api.getWeaknessProfile(),
         api.getSettings(),
         api.getGameSessions({ limit: 20 }),
+        api.getSpacedDeck(),
       ]);
       setOverview(ov);
       setWeakness(wk);
       setSettings(st);
       setGameStats(gs.summary);
+      setSpacedCards(sr.cards);
       setConfig((prev) => ({
         ...prev,
         targetMs: st.targetMs,
@@ -320,18 +337,80 @@ export function DeskMathStudio() {
     [activeView, isGameRunning],
   );
 
+  const handleStartMistakeReplay = useCallback(async () => {
+    try {
+      const res = await api.getAttempts({ issueFilter: "issues", limit: 25 });
+      if (res.attempts.length === 0) {
+        announce("No flagged mistakes or slow solves to replay yet.");
+        return;
+      }
+      setConfig((prev) => buildMistakeReplayConfig(res.attempts, prev));
+      requestViewChange("train");
+      announce(`Loaded mistake replay drill (${Math.min(res.attempts.length, 10)} issues).`);
+    } catch (err) {
+      setBackendError(
+        err instanceof Error ? err.message : "Could not load mistake replay queue",
+      );
+    }
+  }, [announce, requestViewChange]);
+
+  const handleStartPatternFocus = useCallback(
+    (patternTag: string, op: Operation) => {
+      setConfig((prev) => buildPatternFocusConfig(patternTag, op, prev));
+      requestViewChange("train");
+      announce(`Loaded pattern focus drill: ${formatPatternLabel(patternTag)}`);
+    },
+    [announce, requestViewChange],
+  );
+
   const handleLaunchRecommendedDrill = (drill: RecommendedDrill) => {
-    const base = structuredClone(DRILL_PRESETS.weakness_drill.config);
-    setConfig((prev) => ({
-      ...base,
-      preset: drill.preset,
-      mode: drill.mode ?? prev.mode,
-      operations: drill.operations.length > 0 ? drill.operations : prev.operations,
-      operationWeights: drill.operationWeights,
-      targetMs: drill.targetMs ?? settings.targetMs,
-      blindVoiceMode: prev.blindVoiceMode,
-      speechRate: settings.speechRate,
-    }));
+    setConfig((prev) => {
+      const tid = drill.targetedDrillId;
+      if (tid) {
+        const classicMeta = getTargetedDrillMeta(tid as ClassicTargetedDrillId);
+        if (classicMeta) {
+          const targeted = buildTargetedDrillConfig(classicMeta.id, prev);
+          return {
+            ...targeted,
+            mode: drill.mode ?? targeted.mode,
+            targetMs: drill.targetMs ?? targeted.targetMs,
+            speechRate: settings.speechRate,
+            examRule: null,
+          };
+        }
+        const otMeta = getOtExamMeta(tid);
+        if (otMeta) {
+          return buildOtExamConfig(otMeta.id, prev);
+        }
+        const trackMeta = getQuantTrackMeta(tid);
+        if (trackMeta) {
+          return buildQuantTrackConfig(trackMeta.id, prev);
+        }
+      }
+      if (drill.targetedDrillId === "pattern_focus" && drill.targetPatternTag) {
+        return buildPatternFocusConfig(
+          drill.targetPatternTag,
+          drill.operations[0] ?? "mul",
+          prev,
+        );
+      }
+      const base = structuredClone(DRILL_PRESETS.weakness_drill.config);
+      return {
+        ...base,
+        preset: drill.preset === "targeted" ? "weakness_drill" : drill.preset,
+        mode: drill.mode ?? prev.mode,
+        operations: drill.operations.length > 0 ? drill.operations : prev.operations,
+        operationWeights: drill.operationWeights,
+        targetMs: drill.targetMs ?? settings.targetMs,
+        blindVoiceMode: prev.blindVoiceMode,
+        speechRate: settings.speechRate,
+        targetedDrillId: null,
+        targetedDrillLabel: null,
+        targetPatternTag: null,
+        seededProblems: undefined,
+        examRule: null,
+      };
+    });
     requestViewChange("train");
     announce(`Loaded recommended drill: ${drill.label}`);
   };
@@ -533,6 +612,8 @@ export function DeskMathStudio() {
             config={config}
             onChangeConfig={setConfig}
             settings={settings}
+            overview={overview}
+            spacedCards={spacedCards}
             weaknessWeights={
               weakness?.weights ?? { add: 1, sub: 1, mul: 1.4, div: 1.3 }
             }
@@ -551,6 +632,8 @@ export function DeskMathStudio() {
               });
               setActiveView("coach");
             }}
+            onStartMistakeReplay={handleStartMistakeReplay}
+            onStartPatternFocus={handleStartPatternFocus}
             onActiveChange={setIsDrillRunning}
             announce={announce}
           />
@@ -578,6 +661,7 @@ export function DeskMathStudio() {
               });
               setActiveView("coach");
             }}
+            onDrillMistakes={handleStartMistakeReplay}
             onAttemptUpdated={() => void refreshTelemetry()}
           />
         )}
@@ -600,6 +684,7 @@ export function DeskMathStudio() {
               setSessionFilter(sid);
               setActiveView("mistakes");
             }}
+            onDrillPattern={handleStartPatternFocus}
           />
         )}
       </main>

@@ -9,6 +9,7 @@ import {
   classifyPatternTag,
   computeExpectedAnswer,
   DRILL_PRESETS,
+  formatProblemDisplay,
   type AttemptRecord,
   type AttemptStatus,
   type CoachMessageRecord,
@@ -22,8 +23,14 @@ import {
   type PublicSettings,
   type SaveSessionInput,
   type SessionRecord,
+  type SpacedCard,
   type WeaknessProfile,
 } from "@/lib/math";
+import {
+  computeMinuteSplits,
+  isCardDue,
+  updateSpacedCard,
+} from "@/lib/quantDrills";
 import {
   computeGameStatsSummary,
   normalizeGameSession,
@@ -50,6 +57,7 @@ interface LocalStoreFile {
   attempts: AttemptRecord[];
   coachMessages: CoachMessageRecord[];
   gameSessions: GameSessionRecord[];
+  spacedCards?: SpacedCard[];
   settings: StoredSettingsRaw;
 }
 
@@ -95,6 +103,7 @@ export interface DeskMathStore {
   ): Promise<AttemptRecord | null>;
   getOverviewStats(): Promise<OverviewStats>;
   getWeaknessProfile(): Promise<WeaknessProfile>;
+  getSpacedDeck(): Promise<SpacedCard[]>;
   getCoachMessages(limit?: number): Promise<CoachMessageRecord[]>;
   addCoachMessage(
     msg: Omit<CoachMessageRecord, "id" | "createdAt">,
@@ -236,12 +245,20 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
   const createdAt = new Date().toISOString();
 
   const attempts: AttemptRecord[] = input.attempts.map((att, index) => {
-    const correctAnswer = computeExpectedAnswer(att.op, att.a, att.b);
+    const hasOverride =
+      att.correctAnswerOverride !== undefined &&
+      att.correctAnswerOverride !== null &&
+      Number.isFinite(att.correctAnswerOverride);
+    const correctAnswer = hasOverride
+      ? Number(att.correctAnswerOverride)
+      : computeExpectedAnswer(att.op, att.a, att.b);
     const status: AttemptStatus =
-      att.status === "correct" && att.userAnswer === correctAnswer
-        ? "correct"
-        : att.status === "skipped" || att.status === "timeout"
-          ? att.status
+      att.status === "skipped" || att.status === "timeout"
+        ? att.status
+        : hasOverride
+          ? att.status === "correct"
+            ? "correct"
+            : "wrong"
           : att.userAnswer === correctAnswer
             ? "correct"
             : "wrong";
@@ -251,6 +268,16 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
       att.processingMs !== undefined && att.processingMs !== null
         ? Math.max(50, Math.round(att.processingMs))
         : null;
+    const firstKeystrokeMs =
+      att.firstKeystrokeMs !== undefined &&
+      att.firstKeystrokeMs !== null &&
+      Number.isFinite(att.firstKeystrokeMs)
+        ? Math.max(40, Math.min(reactionMs, Math.round(att.firstKeystrokeMs)))
+        : null;
+    const backspaceCount =
+      att.backspaceCount !== undefined && Number.isFinite(att.backspaceCount)
+        ? Math.max(0, Math.round(att.backspaceCount))
+        : 0;
     const isSlow = status === "correct" && reactionMs > input.targetMs;
     const errorCategory = classifyAttemptError({
       status,
@@ -259,8 +286,11 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
       reactionMs,
       targetMs: input.targetMs,
     });
-    const patternTag = classifyPatternTag(att.op, att.a, att.b);
-    const trick = analyzeProblemTrick(att.op, att.a, att.b, correctAnswer);
+    const patternTag =
+      att.patternTagOverride?.trim() || classifyPatternTag(att.op, att.a, att.b);
+    const trickSummary =
+      att.trickSummaryOverride?.trim() ||
+      analyzeProblemTrick(att.op, att.a, att.b, correctAnswer).summary;
 
     return {
       id: randomUUID(),
@@ -277,10 +307,17 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
       mode: att.mode,
       reactionMs,
       processingMs,
+      firstKeystrokeMs,
+      backspaceCount,
+      promptText: att.promptText ?? null,
+      expectedDisplay: att.expectedDisplay ?? null,
+      answerKind: att.answerKind ?? "integer",
+      elapsedAtSec: att.elapsedAtSec ?? null,
+      srKey: att.srKey ?? null,
       isSlow,
       errorCategory,
       patternTag,
-      trickSummary: trick.summary,
+      trickSummary,
       reviewed: false,
       note: null,
     };
@@ -300,6 +337,10 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
     latencies.length > 0
       ? Math.round(latencies.reduce((sum, v) => sum + v, 0) / latencies.length)
       : 0;
+  const minuteSplits =
+    input.minuteSplits && input.minuteSplits.length > 0
+      ? input.minuteSplits
+      : computeMinuteSplits(attempts, elapsedMs);
 
   const session: SessionRecord = {
     id: sessionId,
@@ -324,9 +365,57 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
     meanMs,
     medianMs: percentile(latencies, 50),
     p90Ms: percentile(latencies, 90),
+    netScore: input.netScore ?? null,
+    scoringRule: input.scoringRule ?? null,
+    passTarget: input.passTarget ?? null,
+    passed: input.passed ?? null,
+    responseFormat: input.responseFormat ?? "numeric",
+    minuteSplits,
   };
 
   return { session, attempts };
+}
+
+function applySpacedDeckUpdates(
+  existingCards: SpacedCard[],
+  attempts: AttemptRecord[],
+): { nextCards: SpacedCard[]; dirtyCards: SpacedCard[] } {
+  const map = new Map<string, SpacedCard>();
+  for (const c of existingCards) {
+    map.set(c.key, c);
+  }
+  const dirty = new Map<string, SpacedCard>();
+  for (const att of attempts) {
+    const key = att.srKey || `${att.op}:${att.a}:${att.b}`;
+    const existing = map.get(key) ?? null;
+    if (!existing && att.status === "correct" && !att.isSlow) {
+      continue;
+    }
+    const updated = updateSpacedCard(
+      existing,
+      {
+        key,
+        promptText: att.promptText || formatProblemDisplay(att.op, att.a, att.b),
+        expectedDisplay: att.expectedDisplay || String(att.correctAnswer),
+        answer: att.correctAnswer,
+        answerKind: att.answerKind ?? "integer",
+        op: att.op,
+        a: att.a,
+        b: att.b,
+        patternTag: att.patternTag,
+        trickSummary: att.trickSummary,
+        status: att.status,
+        isSlow: att.isSlow,
+      },
+      att.createdAt,
+    );
+    map.set(key, updated);
+    dirty.set(key, updated);
+  }
+  const nextCards = Array.from(map.values())
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+    .slice(0, 250);
+  return { nextCards, dirtyCards: Array.from(dirty.values()) };
 }
 
 function filterAttemptList(
@@ -361,6 +450,7 @@ function filterAttemptList(
 function computeOverview(
   sessions: SessionRecord[],
   attempts: AttemptRecord[],
+  spacedCards: SpacedCard[] = [],
 ): OverviewStats {
   const sortedSessions = [...sessions].sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
@@ -478,6 +568,8 @@ function computeOverview(
     )
     .slice(0, 6);
 
+  const dueReviewCount = spacedCards.filter((c) => isCardDue(c)).length;
+
   return {
     totalSessions: sortedSessions.length,
     totalAttempts,
@@ -485,6 +577,8 @@ function computeOverview(
     overallMeanMs,
     bestPpm,
     unreviewedIssuesCount,
+    dueReviewCount,
+    spacedTotalCount: spacedCards.length,
     opStats,
     modeStats,
     errorBreakdown,
@@ -605,6 +699,7 @@ export class LocalJsonStore implements DeskMathStore {
         attempts: parsed.attempts ?? [],
         coachMessages: parsed.coachMessages ?? [],
         gameSessions: parsed.gameSessions ?? [],
+        spacedCards: parsed.spacedCards ?? [],
         settings: { ...defaultRawSettings(), ...(parsed.settings ?? {}) },
       };
     } catch {
@@ -613,6 +708,7 @@ export class LocalJsonStore implements DeskMathStore {
         attempts: [],
         coachMessages: [],
         gameSessions: [],
+        spacedCards: [],
         settings: defaultRawSettings(),
       };
     }
@@ -640,6 +736,11 @@ export class LocalJsonStore implements DeskMathStore {
       const built = buildSessionAndAttempts(input);
       state.sessions.unshift(built.session);
       state.attempts.unshift(...built.attempts);
+      const { nextCards } = applySpacedDeckUpdates(
+        state.spacedCards ?? [],
+        built.attempts,
+      );
+      state.spacedCards = nextCards;
       return built;
     });
   }
@@ -691,13 +792,20 @@ export class LocalJsonStore implements DeskMathStore {
 
   async getOverviewStats() {
     const state = await this.readState();
-    return computeOverview(state.sessions, state.attempts);
+    return computeOverview(state.sessions, state.attempts, state.spacedCards ?? []);
+  }
+
+  async getSpacedDeck() {
+    const state = await this.readState();
+    return [...(state.spacedCards ?? [])].sort((a, b) =>
+      a.dueAt.localeCompare(b.dueAt),
+    );
   }
 
   async getWeaknessProfile() {
     const state = await this.readState();
     const pub = toPublicSettings(state.settings, this.backend);
-    const ov = computeOverview(state.sessions, state.attempts);
+    const ov = computeOverview(state.sessions, state.attempts, state.spacedCards ?? []);
     return computeWeakness(ov, pub);
   }
 
@@ -792,6 +900,7 @@ export class LocalJsonStore implements DeskMathStore {
       state.attempts = [];
       state.coachMessages = [];
       state.gameSessions = [];
+      state.spacedCards = [];
     });
   }
 
@@ -875,11 +984,19 @@ export class GcpFirestoreStore implements DeskMathStore {
 
   async saveSessionWithAttempts(input: SaveSessionInput) {
     const built = buildSessionAndAttempts(input);
+    const srSnap = await this.col("spacedCards").limit(250).get();
+    const existingSr = srSnap.docs.map((d) => d.data() as SpacedCard);
+    const { dirtyCards } = applySpacedDeckUpdates(existingSr, built.attempts);
+
     const batch = this.firestore.batch();
     batch.set(this.col("sessions").doc(built.session.id), built.session);
     // Firestore batch supports up to 500 writes
-    for (const att of built.attempts.slice(0, 450)) {
+    for (const att of built.attempts.slice(0, 400)) {
       batch.set(this.col("attempts").doc(att.id), att);
+    }
+    for (const card of dirtyCards.slice(0, 80)) {
+      const safeDocId = Buffer.from(card.key).toString("base64url").slice(0, 120);
+      batch.set(this.col("spacedCards").doc(safeDocId), card);
     }
     await batch.commit();
     return built;
@@ -937,14 +1054,23 @@ export class GcpFirestoreStore implements DeskMathStore {
   }
 
   async getOverviewStats() {
-    const [sSnap, aSnap] = await Promise.all([
+    const [sSnap, aSnap, srSnap] = await Promise.all([
       this.col("sessions").orderBy("createdAt", "desc").limit(200).get(),
       this.col("attempts").orderBy("createdAt", "desc").limit(1500).get(),
+      this.col("spacedCards").limit(250).get(),
     ]);
     return computeOverview(
       sSnap.docs.map((d) => d.data() as SessionRecord),
       aSnap.docs.map((d) => d.data() as AttemptRecord),
+      srSnap.docs.map((d) => d.data() as SpacedCard),
     );
+  }
+
+  async getSpacedDeck() {
+    const snap = await this.col("spacedCards").limit(250).get();
+    return snap.docs
+      .map((d) => d.data() as SpacedCard)
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   }
 
   async getWeaknessProfile() {
@@ -1055,6 +1181,7 @@ export class GcpFirestoreStore implements DeskMathStore {
       "sessions",
       "coachMessages",
       "gameSessions",
+      "spacedCards",
     ]) {
       const snap = await this.col(colName).limit(450).get();
       if (!snap.empty) {

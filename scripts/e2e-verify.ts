@@ -507,6 +507,64 @@ async function main() {
         fullPage: true,
       });
 
+      // Test Targeted Drill selection, keystroke reject/auto-submit feedback, and Think/Type debrief
+      const sqCard = pcPage.getByRole("button", {
+        name: /Squares & Difference of Squares/i,
+      });
+      await sqCard.click();
+      assert.equal(await sqCard.getAttribute("aria-pressed"), "true");
+      await pcPage
+        .getByText(/Active Target: Squares & Difference of Squares/i)
+        .waitFor();
+      await pcPage.getByRole("button", { name: "Start Drill" }).click();
+      await pcPage
+        .getByText(/Target: Squares & Difference of Squares/i)
+        .waitFor();
+
+      await pcPage.locator("#drill-answer-input").focus();
+      await pcPage.keyboard.press("a");
+      await pcPage.locator(".key-hint-inline").waitFor();
+      assert.equal(
+        await pcPage.locator("#drill-answer-input").inputValue(),
+        "",
+      );
+
+      const sqEq = await pcPage.locator(".equation-display").innerText();
+      const sqAns = evalDisplayEq(sqEq);
+      await pcPage.locator("#drill-answer-input").pressSequentially(String(sqAns));
+      await pcPage.locator(".drill-tape-details").waitFor();
+      await pcPage.getByRole("button", { name: /End Drill/i }).click();
+      await pcPage
+        .getByRole("heading", { name: "Session Debrief" })
+        .waitFor();
+      await pcPage.getByText("Think / Type Split").waitFor();
+      await pcPage.getByRole("button", { name: "Back to Setup" }).click();
+
+      // Test Setup Tabs (OT Exam Simulators, Quant Interview Tracks, Spaced Review)
+      const classicTab = pcPage.getByRole("tab", { name: /Arithmetic & Targeted/i });
+      await classicTab.focus();
+      await pcPage.keyboard.press("ArrowRight");
+      await pcPage.getByRole("button", { name: /Optiver 80-in-8 Mini/i }).click();
+      await pcPage.getByRole("button", { name: "Start Drill" }).click();
+      await pcPage.locator("progress.exam-progress").waitFor();
+      assert.equal(await pcPage.locator(".mcq-btn").count(), 4);
+      await assertNoHorizontalOverflow(pcPage, "PC OT Exam MCQ Live");
+      await pcPage.keyboard.press("1");
+      await pcPage.locator(".drill-tape-details").waitFor();
+      await pcPage.getByRole("button", { name: /End Drill/i }).click();
+      await pcPage.getByRole("heading", { name: "Session Debrief" }).waitFor();
+      await pcPage.getByText("Net Score", { exact: true }).waitFor();
+      await pcPage.locator("progress.benchmark-progress").waitFor();
+      await pcPage.getByRole("button", { name: "Back to Setup" }).click();
+
+      await pcPage.getByRole("tab", { name: /Quant Interview Tracks/i }).click();
+      await pcPage.getByRole("button", { name: /Options & Desk Quick Math/i }).waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Quant Interview Tracks");
+      await pcPage.getByRole("tab", { name: /Spaced Review/i }).click();
+      await pcPage.getByText("Due Now").waitFor();
+      await pcPage.getByRole("tab", { name: /Arithmetic & Targeted/i }).click();
+      await pcPage.getByRole("button", { name: /Desk Pro/i }).click();
+
       // Test Voice: Audio + Keys mode + Peek
       await pcPage.getByLabel("Voice: Audio + Keys").check();
       await pcPage.getByRole("button", { name: "Start Drill" }).click();

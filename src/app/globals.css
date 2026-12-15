@@ -1119,6 +1119,23 @@ fieldset.control-group > legend {
   gap: 0.85rem;
   text-align: center;
   min-inline-size: 0;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.problem-card.flash-ok {
+  border-color: var(--ok);
+  box-shadow: 0 0 0 2px var(--ok-bg), var(--shadow-md);
+}
+
+.problem-card.flash-warn {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px var(--warn-bg), var(--shadow-md);
+}
+
+.problem-card.flash-err,
+.problem-card.flash-skip {
+  border-color: var(--err);
+  box-shadow: 0 0 0 2px var(--err-bg), var(--shadow-md);
 }
 
 .stage-top-bar {
@@ -1167,6 +1184,23 @@ fieldset.control-group > legend {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .equation-display.is-entering {
+    animation: equation-enter 115ms ease-out both;
+  }
+}
+
+@keyframes equation-enter {
+  from {
+    opacity: 0.35;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .voice-stage-box {
@@ -1232,10 +1266,374 @@ fieldset.control-group > legend {
   font-size: clamp(1.3rem, 1.05rem + 1.1vw, 1.9rem);
   font-weight: 700;
   text-align: center;
+  transition: border-color 110ms ease, background-color 110ms ease, transform 90ms ease;
 }
 
 .answer-input:focus {
   border-color: var(--accent);
+}
+
+.answer-input.pulse-type {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.answer-input.pulse-erase {
+  border-color: var(--warn);
+}
+
+.answer-input.pulse-reject {
+  border-color: var(--err);
+  background: var(--err-bg);
+}
+
+.answer-input.flash-ok {
+  border-color: var(--ok);
+}
+
+.answer-input.flash-warn {
+  border-color: var(--warn);
+}
+
+.answer-input.flash-err,
+.answer-input.flash-skip {
+  border-color: var(--err);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .answer-input.pulse-type {
+    animation: input-pop 120ms ease-out;
+  }
+  .answer-input.pulse-reject {
+    animation: input-shake 170ms ease-out;
+  }
+}
+
+@keyframes input-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.018);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes input-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  65% {
+    transform: translateX(4px);
+  }
+}
+
+.digit-slots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.digit-slot {
+  inline-size: 16px;
+  block-size: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 100ms ease;
+}
+
+.digit-slot.is-filled {
+  background: var(--accent);
+}
+
+.key-hint-inline {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--err);
+  background: var(--err-bg);
+  border: 1px solid var(--err);
+  border-radius: 999px;
+  padding: 0.16rem 0.65rem;
+}
+
+.keystroke-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.kbd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  transition: border-color 100ms ease, background-color 100ms ease, color 100ms ease;
+}
+
+.kbd-pill kbd {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.kbd-pill.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.kbd-pill.is-active kbd {
+  color: var(--accent);
+}
+
+.target-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 0.9rem;
+  margin-block-end: 0.95rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.target-example-chip {
+  display: block;
+  margin-block-start: 0.3rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.telemetry-targets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0.75rem;
+}
+
+.prompt-subtitle {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Native <progress> following Modern Web Guidance progress guide */
+progress.exam-progress,
+progress.benchmark-progress {
+  appearance: none;
+  border: 0 solid;
+  inline-size: 100%;
+  block-size: 8px;
+  border-radius: 1e5px;
+  overflow: clip;
+  background: var(--bg-subtle);
+}
+
+progress.exam-progress::-webkit-progress-bar,
+progress.benchmark-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.exam-progress::-webkit-progress-value,
+progress.benchmark-progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 1e5px;
+  transition: inline-size 0.25s ease-out;
+}
+
+progress.exam-progress::-moz-progress-bar,
+progress.benchmark-progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 1e5px;
+  transition: inline-size 0.25s ease-out;
+}
+
+.mcq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  inline-size: 100%;
+  max-inline-size: 460px;
+}
+
+.mcq-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-inline-size: 0;
+  min-block-size: clamp(54px, 7.5dvh, 66px);
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-control);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: clamp(1.05rem, 0.95rem + 0.5vw, 1.3rem);
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+  touch-action: manipulation;
+  transition: background-color 110ms ease, border-color 110ms ease, scale 80ms ease;
+}
+
+@media (hover: hover) {
+  .mcq-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+}
+
+.mcq-btn.is-pressed,
+.mcq-btn:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mcq-key-badge {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.7rem;
+  block-size: 1.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+
+.mcq-label {
+  overflow-wrap: anywhere;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  inline-size: 100%;
+  max-inline-size: 460px;
+}
+
+.compare-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  min-block-size: 68px;
+  padding: 0.5rem 0.35rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-control);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 110ms ease, border-color 110ms ease, scale 80ms ease;
+}
+
+.compare-btn.is-pressed,
+.compare-btn:active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.compare-sym {
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.chain-stage {
+  display: grid;
+  gap: 0.65rem;
+  inline-size: 100%;
+  max-inline-size: 520px;
+  justify-items: center;
+}
+
+.chain-steps-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.chain-step-chip {
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.chain-step-chip.is-latest {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.keypad-extra-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.benchmark-card {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.fatigue-chart-wrap {
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.fatigue-bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.fatigue-col {
+  flex: 1 1 95px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.sr-box-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 0.75rem;
 }
 
 .keypad-grid {
@@ -1266,9 +1664,19 @@ fieldset.control-group > legend {
   transition: background-color 100ms ease, scale 80ms ease;
 }
 
-.keypad-btn:active:not(:disabled) {
-  scale: 0.96;
-  background: var(--bg-hover);
+.keypad-btn:active:not(:disabled),
+.keypad-btn.is-pressed,
+.btn.is-pressed {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keypad-btn:active:not(:disabled),
+  .keypad-btn.is-pressed {
+    scale: 0.95;
+  }
 }
 
 .keypad-submit-btn {
@@ -1277,6 +1685,16 @@ fieldset.control-group > legend {
   font-size: 1.05rem;
   font-weight: 700;
   border-radius: var(--radius-md);
+}
+
+.keypad-submit-btn.is-pressed {
+  filter: brightness(0.95);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keypad-submit-btn.is-pressed {
+    scale: 0.98;
+  }
 }
 
 @media (hover: hover) {
@@ -2439,5 +2857,23 @@ progress.game-progress::-moz-progress-bar {
   }
   .playing-tile {
     border-color: CanvasText;
+  }
+  .keypad-btn.is-pressed,
+  .kbd-pill.is-active,
+  .digit-slot.is-filled {
+    outline: 2px solid Highlight;
+  }
+  .problem-card.flash-ok,
+  .problem-card.flash-warn,
+  .problem-card.flash-err,
+  .problem-card.flash-skip,
+  .mcq-btn.is-pressed,
+  .compare-btn.is-pressed,
+  .chain-step-chip.is-latest {
+    border-color: Highlight;
+  }
+  progress.exam-progress,
+  progress.benchmark-progress {
+    border: 1px solid CanvasText;
   }
 }

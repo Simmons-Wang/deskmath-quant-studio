@@ -8,6 +8,7 @@ import type {
   PublicSettings,
   SaveSessionInput,
   SessionRecord,
+  SpacedCard,
   WeaknessProfile,
 } from "@/lib/math";
 import type {
@@ -59,6 +60,17 @@ export const api = {
   getAuthConfig: () => requestJson<PublicAuthConfig>("/api/auth/config"),
   getOverview: () => requestJson<OverviewStats>("/api/overview"),
   getWeaknessProfile: () => requestJson<WeaknessProfile>("/api/weakness-profile"),
+  getSpacedDeck: () =>
+    requestJson<{
+      cards: SpacedCard[];
+      summary: {
+        total: number;
+        dueCount: number;
+        learningCount: number;
+        masteredCount: number;
+        dueCards: SpacedCard[];
+      };
+    }>("/api/sr-deck"),
   saveSession: (payload: SaveSessionInput) =>
     requestJson<{ session: SessionRecord; attempts: AttemptRecord[] }>(
       "/api/sessions",

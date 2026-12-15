@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -21,25 +21,52 @@ import {
 } from "lucide-react";
 import {
   analyzeProblemTrick,
+  buildTargetedDrillConfig,
+  canConfigProduceNegative,
   classifyAttemptError,
   DRILL_PRESETS,
   ERROR_CATEGORY_LABEL,
+  formatPatternLabel,
   formatProblemDisplay,
-  generateProblem,
+  getTargetedDrillMeta,
   OP_LABEL,
   OP_SYMBOL,
   parseSpokenTranscript,
+  TARGETED_DRILLS,
+  type AnswerKind,
   type AttemptRecord,
   type AttemptStatus,
+  type ClassicTargetedDrillId,
   type DrillConfig,
   type MathProblem,
   type Operation,
+  type OtExamId,
+  type OverviewStats,
   type PresetId,
   type PublicSettings,
+  type QuantTrackId,
+  type ResponseFormat,
   type SessionRecord,
+  type SpacedCard,
   type SubmissionMode,
   type TrainingMode,
+  type TrickAnalysis,
 } from "@/lib/math";
+import {
+  buildOtExamConfig,
+  buildQuantTrackConfig,
+  buildSpacedReviewConfig,
+  computeFatigueSummary,
+  computeMinuteSplits,
+  evaluateIndustryBenchmark,
+  evaluateQuantAnswer,
+  generateQuantOrStandardProblem,
+  getOtExamMeta,
+  getQuantTrackMeta,
+  OT_EXAM_PRESETS,
+  QUANT_TRACKS,
+  summarizeSpacedDeck,
+} from "@/lib/quantDrills";
 import { api } from "@/lib/client/api";
 import {
   getSpeechRecognitionCtor,
@@ -49,6 +76,7 @@ import {
   setAudioSessionType,
   speakMathPrompt,
   stopSpeaking,
+  triggerHaptic,
   unlockAudioAndSpeechOnGesture,
   type SpeechRecognitionLike,
 } from "@/lib/client/audioEngine";
@@ -66,36 +94,66 @@ interface LocalAttempt {
   mode: TrainingMode;
   reactionMs: number;
   processingMs: number | null;
+  firstKeystrokeMs: number | null;
+  backspaceCount: number;
   isSlow: boolean;
   patternTag: string;
   trickSummary: string;
+  promptText: string;
+  expectedDisplay: string;
+  answerKind: AnswerKind;
+  elapsedAtSec: number;
+  srKey: string;
+  trickOverride: TrickAnalysis | null;
 }
 
 interface TrainArenaProps {
   config: DrillConfig;
   onChangeConfig: React.Dispatch<React.SetStateAction<DrillConfig>>;
   settings: PublicSettings;
+  overview?: OverviewStats | null;
+  spacedCards?: SpacedCard[];
   weaknessWeights: Record<Operation, number>;
   onSessionSaved: (session: SessionRecord, attempts: AttemptRecord[]) => void;
   onOpenMistakes: (sessionId?: string) => void;
   onAskCoachAboutAttempt: (attemptId: string) => void;
+  onStartMistakeReplay?: () => Promise<void> | void;
+  onStartPatternFocus?: (patternTag: string, op: Operation) => void;
   onActiveChange?: (active: boolean) => void;
   announce: (message: string) => void;
 }
 
 type DrillPhase = "setup" | "running" | "summary";
+type TargetFilter = "all" | "speed" | "accuracy" | "voice";
+type SetupTabId = "classic" | "ot_exams" | "quant_tracks" | "spaced";
+
+const SETUP_TABS: Array<{ id: SetupTabId; label: string }> = [
+  { id: "classic", label: "Arithmetic & Targeted" },
+  { id: "ot_exams", label: "OT Exam Simulators" },
+  { id: "quant_tracks", label: "Quant Interview Tracks" },
+  { id: "spaced", label: "Spaced Review (SM-2)" },
+];
 
 export function TrainArena({
   config,
   onChangeConfig,
   settings,
+  overview,
+  spacedCards = [],
   weaknessWeights,
   onSessionSaved,
   onOpenMistakes,
   onAskCoachAboutAttempt,
+  onStartMistakeReplay,
+  onStartPatternFocus,
   onActiveChange,
   announce,
 }: TrainArenaProps) {
+  const setupUid = useId();
+  const [setupTab, setSetupTab] = useState<SetupTabId>("classic");
+  const setupTablistRef = useRef<HTMLDivElement>(null);
+  const setupTabRefs = useRef<Partial<Record<SetupTabId, HTMLButtonElement | null>>>({});
+
   const [phase, setPhase] = useState<DrillPhase>("setup");
   const [rangeModalOpen, setRangeModalOpen] = useState(false);
   const [perQuestionTimeoutSec, setPerQuestionTimeoutSec] = useState<number>(0);
@@ -126,9 +184,28 @@ export function TrainArena({
   const [savingError, setSavingError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
+  const [inputPulse, setInputPulse] = useState<{
+    kind: "type" | "erase" | "reject";
+    seq: number;
+  } | null>(null);
+  const [stageFlash, setStageFlash] = useState<{
+    kind: "ok" | "warn" | "err" | "skip";
+    seq: number;
+  } | null>(null);
+  const [keyHint, setKeyHint] = useState<string | null>(null);
+  const [targetFilter, setTargetFilter] = useState<TargetFilter>("all");
+  const [loadingReplay, setLoadingReplay] = useState(false);
+  const [chainVisibleCount, setChainVisibleCount] = useState(0);
+  const [otResponseFormat, setOtResponseFormat] = useState<ResponseFormat>("mcq");
+  const [otStrictMode, setOtStrictMode] = useState(true);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const isCoarsePointerRef = useRef(false);
   const problemStartRef = useRef<number>(0);
+  const firstKeystrokeRef = useRef<number | null>(null);
+  const backspaceCountRef = useRef<number>(0);
+  const seedIndexRef = useRef<number>(0);
   const speechEndRef = useRef<number | null>(null);
   const sessionStartRef = useRef<number>(0);
   const isSpeakingRef = useRef(false);
@@ -138,6 +215,70 @@ export function TrainArena({
   const attemptsRef = useRef<LocalAttempt[]>([]);
   const cancelSpeakRef = useRef<(() => void) | null>(null);
   const cancelTestVoiceRef = useRef<(() => void) | null>(null);
+  const pressedTimerRef = useRef<number | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
+  const chainTimerRef = useRef<number | null>(null);
+
+  const clearUiTimers = useCallback(() => {
+    if (pressedTimerRef.current !== null) window.clearTimeout(pressedTimerRef.current);
+    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    if (chainTimerRef.current !== null) window.clearInterval(chainTimerRef.current);
+    pressedTimerRef.current = null;
+    pulseTimerRef.current = null;
+    flashTimerRef.current = null;
+    hintTimerRef.current = null;
+    chainTimerRef.current = null;
+  }, []);
+
+  const flashPressedKey = useCallback((key: string) => {
+    if (pressedTimerRef.current !== null) window.clearTimeout(pressedTimerRef.current);
+    setPressedKey(key);
+    pressedTimerRef.current = window.setTimeout(() => {
+      setPressedKey(null);
+      pressedTimerRef.current = null;
+    }, 130);
+  }, []);
+
+  const triggerInputPulse = useCallback((kind: "type" | "erase" | "reject") => {
+    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    setInputPulse((prev) => ({ kind, seq: (prev?.seq ?? 0) + 1 }));
+    pulseTimerRef.current = window.setTimeout(() => {
+      setInputPulse(null);
+      pulseTimerRef.current = null;
+    }, 170);
+  }, []);
+
+  const triggerStageFlash = useCallback((kind: "ok" | "warn" | "err" | "skip") => {
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    setStageFlash((prev) => ({ kind, seq: (prev?.seq ?? 0) + 1 }));
+    flashTimerRef.current = window.setTimeout(() => {
+      setStageFlash(null);
+      flashTimerRef.current = null;
+    }, 420);
+  }, []);
+
+  const showKeyHint = useCallback((msg: string) => {
+    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    setKeyHint(msg);
+    hintTimerRef.current = window.setTimeout(() => {
+      setKeyHint(null);
+      hintTimerRef.current = null;
+    }, 1050);
+  }, []);
+
+  const triggerReject = useCallback(
+    (msg: string) => {
+      playCue("reject", settings.soundEnabled);
+      triggerHaptic([12, 24, 12]);
+      triggerInputPulse("reject");
+      showKeyHint(msg);
+    },
+    [settings.soundEnabled, showKeyHint, triggerInputPulse],
+  );
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -209,6 +350,11 @@ export function TrainArena({
       cancelSpeakRef.current?.();
       cancelSpeakRef.current = null;
       stopRecognition();
+      clearUiTimers();
+      setPressedKey(null);
+      setInputPulse(null);
+      setStageFlash(null);
+      setKeyHint(null);
 
       const totalElapsed = Math.max(
         1000,
@@ -228,17 +374,39 @@ export function TrainArena({
       setIsSaving(true);
       setSavingError(null);
       try {
+        const minuteSplits = computeMinuteSplits(finalAttempts, totalElapsed);
+        let netScore: number | null = null;
+        let passed: boolean | null = null;
+        if (config.examRule) {
+          const rule = config.examRule;
+          const rawScore = finalAttempts.reduce((sum, a) => {
+            if (a.status === "correct") return sum + rule.correctPts;
+            if (a.status === "wrong") return sum + rule.wrongPts;
+            return sum + rule.skipPts;
+          }, 0);
+          netScore = Number(rawScore.toFixed(2));
+          passed = netScore >= rule.passTarget;
+        }
+
         const res = await api.saveSession({
           mode: config.mode,
-          preset: config.preset,
+          preset: config.targetedDrillId
+            ? `targeted_${config.targetedDrillId}`
+            : config.preset,
           format: config.format,
           submissionMode: config.submissionMode,
           durationLimitSec: config.format === "timed" ? config.durationSec : null,
           questionLimit: config.format === "fixed" ? config.questionCount : null,
           targetMs: config.targetMs,
           operations: config.operations,
-          allowNegative: config.ranges.sub.allowNegative,
+          allowNegative: canConfigProduceNegative(config),
           elapsedMs: totalElapsed,
+          netScore,
+          scoringRule: config.examRule?.label ?? null,
+          passTarget: config.examRule?.passTarget ?? null,
+          passed,
+          responseFormat: config.responseFormat ?? "numeric",
+          minuteSplits,
           attempts: finalAttempts.map((a) => ({
             seq: a.seq,
             op: a.op,
@@ -250,6 +418,16 @@ export function TrainArena({
             mode: a.mode,
             reactionMs: a.reactionMs,
             processingMs: a.processingMs,
+            firstKeystrokeMs: a.firstKeystrokeMs,
+            backspaceCount: a.backspaceCount,
+            promptText: a.promptText,
+            expectedDisplay: a.expectedDisplay,
+            correctAnswerOverride: a.correctAnswer,
+            answerKind: a.answerKind,
+            patternTagOverride: a.patternTag,
+            trickSummaryOverride: a.trickSummary,
+            elapsedAtSec: a.elapsedAtSec,
+            srKey: a.srKey,
           })),
         });
         setSavedSession(res.session);
@@ -266,7 +444,7 @@ export function TrainArena({
         setIsSaving(false);
       }
     },
-    [announce, config, onSessionSaved, stopRecognition],
+    [announce, clearUiTimers, config, onSessionSaved, stopRecognition],
   );
 
   const startHandsFreeMic = useCallback(
@@ -367,23 +545,51 @@ export function TrainArena({
   const replayAudioRef = useRef<() => void>(() => {});
 
   const dispatchProblem = useCallback(
-    (excludeKey?: string) => {
+    (excludeKey?: string, overrideConfig?: DrillConfig) => {
+      const baseCfg = overrideConfig ?? config;
       const effectiveConfig: DrillConfig =
-        config.preset === "weakness_drill"
-          ? { ...config, operationWeights: weaknessWeights }
-          : config;
-      const next = generateProblem(effectiveConfig, excludeKey);
+        baseCfg.preset === "weakness_drill"
+          ? { ...baseCfg, operationWeights: weaknessWeights }
+          : baseCfg;
+      const seedIndex = seedIndexRef.current;
+      seedIndexRef.current += 1;
+      const next = generateQuantOrStandardProblem(effectiveConfig, excludeKey, {
+        seedIndex,
+      });
       setCurrentProblem(next);
       currentProblemRef.current = next;
       setInputVal("");
       setPeekVisual(false);
       setLiveTranscript("");
       setAudioError(null);
+      setKeyHint(null);
       setProblemElapsedMs(0);
       problemStartRef.current = performance.now();
+      firstKeystrokeRef.current = null;
+      backspaceCountRef.current = 0;
       speechEndRef.current = null;
 
-      if (config.mode !== "visual") {
+      if (chainTimerRef.current !== null) {
+        window.clearInterval(chainTimerRef.current);
+        chainTimerRef.current = null;
+      }
+      if (next.chainSteps && next.chainSteps.length > 0 && effectiveConfig.mode === "visual") {
+        setChainVisibleCount(1);
+        let stepIdx = 1;
+        const totalSteps = next.chainSteps.length;
+        chainTimerRef.current = window.setInterval(() => {
+          stepIdx += 1;
+          setChainVisibleCount(stepIdx);
+          if (stepIdx >= totalSteps && chainTimerRef.current !== null) {
+            window.clearInterval(chainTimerRef.current);
+            chainTimerRef.current = null;
+          }
+        }, 1150);
+      } else {
+        setChainVisibleCount(next.chainSteps?.length ?? 0);
+      }
+
+      if (effectiveConfig.mode !== "visual") {
         cancelSpeakRef.current?.();
         isSpeakingRef.current = true;
         setIsSpeaking(true);
@@ -391,7 +597,7 @@ export function TrainArena({
 
         cancelSpeakRef.current = speakMathPrompt({
           text: next.spokenText,
-          rate: config.speechRate,
+          rate: effectiveConfig.speechRate,
           voiceName: settings.voiceName,
           cloudTtsEnabled: settings.cloudTtsEnabled,
           onStart: () => {
@@ -403,7 +609,7 @@ export function TrainArena({
             isSpeakingRef.current = false;
             setIsSpeaking(false);
             speechEndRef.current = performance.now();
-            if (phaseRef.current === "running" && config.mode === "voice_handsfree") {
+            if (phaseRef.current === "running" && effectiveConfig.mode === "voice_handsfree") {
               startHandsFreeMic(
                 (val, raw) =>
                   submitAttemptRef.current(
@@ -523,20 +729,31 @@ export function TrainArena({
 
       const now = performance.now();
       const reactionMs = Math.max(60, Math.round(now - problemStartRef.current));
+      const elapsedAtSec = Number(
+        (Math.max(0, now - sessionStartRef.current) / 1000).toFixed(2),
+      );
       const processingMs =
         config.mode !== "visual" && speechEndRef.current !== null
           ? Math.max(50, Math.round(now - speechEndRef.current))
           : null;
+      const firstKeystrokeMs =
+        firstKeystrokeRef.current !== null
+          ? Math.max(40, Math.min(reactionMs, Math.round(firstKeystrokeRef.current - problemStartRef.current)))
+          : null;
+      const backspaceCount = backspaceCountRef.current;
 
       const resolvedStatus: AttemptStatus =
         status === "skipped" || status === "timeout"
           ? status
-          : userAnswer === prob.answer
+          : status === "correct" || userAnswer === prob.answer
             ? "correct"
             : "wrong";
 
       const isSlow = resolvedStatus === "correct" && reactionMs > config.targetMs;
-      const trick = analyzeProblemTrick(prob.op, prob.a, prob.b, prob.answer);
+      const trick =
+        prob.trickOverride ??
+        analyzeProblemTrick(prob.op, prob.a, prob.b, prob.answer);
+      const expectedDisplay = prob.answerDisplay ?? String(prob.answer);
 
       const entry: LocalAttempt = {
         seq: attemptsRef.current.length + 1,
@@ -550,41 +767,93 @@ export function TrainArena({
         mode: config.mode,
         reactionMs,
         processingMs,
+        firstKeystrokeMs,
+        backspaceCount,
         isSlow,
         patternTag: prob.patternTag,
         trickSummary: trick.summary,
+        promptText: prob.displayText,
+        expectedDisplay,
+        answerKind: prob.answerKind ?? "integer",
+        elapsedAtSec,
+        srKey: prob.srKey ?? `${prob.op}:${prob.a}:${prob.b}`,
+        trickOverride: prob.trickOverride ?? null,
       };
 
       const nextAttempts = [...attemptsRef.current, entry];
       attemptsRef.current = nextAttempts;
       setAttempts(nextAttempts);
 
+      const thinkLabel =
+        firstKeystrokeMs !== null
+          ? ` (${(firstKeystrokeMs / 1000).toFixed(2)}s think · ${((reactionMs - firstKeystrokeMs) / 1000).toFixed(2)}s type)`
+          : "";
+      const strictExamHide = Boolean(config.examRule?.strictHideAnswer);
+
       if (resolvedStatus === "correct") {
-        playCue("hit", settings.soundEnabled);
-        setStreak((s) => s + 1);
+        const nextStreak = streak + 1;
+        playCue(
+          strictExamHide
+            ? "key"
+            : isSlow
+              ? "slow"
+              : nextStreak >= 5
+                ? "hit_streak"
+                : "hit",
+          settings.soundEnabled,
+        );
+        triggerStageFlash(strictExamHide ? "ok" : isSlow ? "warn" : "ok");
+        setStreak(nextStreak);
         setFeedback({
-          kind: isSlow ? "warn" : "ok",
-          text: isSlow
-            ? `Correct (${(reactionMs / 1000).toFixed(2)}s — above ${(config.targetMs / 1000).toFixed(1)}s pace)`
-            : `Exact ${(reactionMs / 1000).toFixed(2)}s`,
+          kind: strictExamHide ? "ok" : isSlow ? "warn" : "ok",
+          text: strictExamHide
+            ? `Logged #${entry.seq} (${(reactionMs / 1000).toFixed(2)}s)`
+            : isSlow
+              ? `Correct ${(reactionMs / 1000).toFixed(2)}s — above ${(config.targetMs / 1000).toFixed(1)}s pace${thinkLabel}`
+              : `Exact ${(reactionMs / 1000).toFixed(2)}s${thinkLabel}`,
+        });
+      } else if (resolvedStatus === "skipped") {
+        playCue("skip", settings.soundEnabled);
+        triggerStageFlash("skip");
+        setStreak(0);
+        setFeedback({
+          kind: strictExamHide ? "warn" : "err",
+          text: strictExamHide
+            ? `Skipped #${entry.seq} (${config.examRule?.skipPts ?? 0} pts)`
+            : `${prob.displayText} = ${expectedDisplay} (skipped)`,
         });
       } else {
-        playCue("miss", settings.soundEnabled);
+        playCue(strictExamHide ? "skip" : "miss", settings.soundEnabled);
+        triggerStageFlash("err");
+        triggerHaptic([20, 30, 20]);
         setStreak(0);
         setFeedback({
           kind: "err",
-          text: `${prob.displayText} = ${prob.answer} (${resolvedStatus === "wrong" ? `typed ${userAnswer ?? "—"}` : resolvedStatus})`,
+          text: strictExamHide
+            ? `Logged #${entry.seq} (${(reactionMs / 1000).toFixed(2)}s)`
+            : `${prob.displayText} = ${expectedDisplay} (${resolvedStatus === "wrong" ? `entered ${rawInput || userAnswer || "—"}` : resolvedStatus})`,
         });
       }
 
-      if (config.format === "fixed" && nextAttempts.length >= config.questionCount) {
+      if (
+        (config.format === "fixed" || config.examRule) &&
+        nextAttempts.length >= config.questionCount
+      ) {
         void finishSession(nextAttempts);
         return;
       }
 
       dispatchProblem(`${prob.op}:${prob.a}:${prob.b}`);
     },
-    [config, dispatchProblem, finishSession, settings.soundEnabled, unlockForVoice],
+    [
+      config,
+      dispatchProblem,
+      finishSession,
+      settings.soundEnabled,
+      streak,
+      triggerStageFlash,
+      unlockForVoice,
+    ],
   );
 
   useEffect(() => {
@@ -622,34 +891,50 @@ export function TrainArena({
     unlockForVoice,
   ]);
 
-  const startSession = useCallback(() => {
-    if (config.operations.length === 0) return;
-    cancelTestVoiceRef.current?.();
-    cancelTestVoiceRef.current = null;
-    setTestingVoice(false);
-    if (config.mode !== "visual") {
-      unlockForVoice();
-    } else {
-      unlockAudioAndSpeechOnGesture();
-    }
-    setAttempts([]);
-    attemptsRef.current = [];
-    setStreak(0);
-    setFeedback(null);
-    setSavedSession(null);
-    setSavedAttempts([]);
-    setSavingError(null);
-    setMicError(null);
-    setAudioError(null);
-    setElapsedMs(0);
-    setProblemElapsedMs(0);
+  const startSessionWithConfig = useCallback(
+    (overrideCfg?: DrillConfig) => {
+      const activeCfg = overrideCfg ?? config;
+      if (activeCfg.operations.length === 0) return;
+      cancelTestVoiceRef.current?.();
+      cancelTestVoiceRef.current = null;
+      setTestingVoice(false);
+      if (activeCfg.mode !== "visual") {
+        unlockForVoice();
+      } else {
+        unlockAudioAndSpeechOnGesture();
+      }
+      setAttempts([]);
+      attemptsRef.current = [];
+      seedIndexRef.current = 0;
+      firstKeystrokeRef.current = null;
+      backspaceCountRef.current = 0;
+      clearUiTimers();
+      setPressedKey(null);
+      setInputPulse(null);
+      setStageFlash(null);
+      setKeyHint(null);
+      setStreak(0);
+      setFeedback(null);
+      setSavedSession(null);
+      setSavedAttempts([]);
+      setSavingError(null);
+      setMicError(null);
+      setAudioError(null);
+      setElapsedMs(0);
+      setProblemElapsedMs(0);
 
-    sessionStartRef.current = performance.now();
-    phaseRef.current = "running";
-    setPhase("running");
-    announce("Drill started.");
-    dispatchProblem();
-  }, [announce, config.mode, config.operations.length, dispatchProblem, unlockForVoice]);
+      sessionStartRef.current = performance.now();
+      phaseRef.current = "running";
+      setPhase("running");
+      announce("Drill started.");
+      dispatchProblem(undefined, activeCfg);
+    },
+    [announce, clearUiTimers, config, dispatchProblem, unlockForVoice],
+  );
+
+  const startSession = useCallback(() => {
+    startSessionWithConfig();
+  }, [startSessionWithConfig]);
 
   useEffect(() => {
     if (phase !== "running") return;
@@ -675,22 +960,241 @@ export function TrainArena({
 
   useEffect(() => {
     return () => {
+      clearUiTimers();
       stopSpeaking();
       cancelSpeakRef.current?.();
       cancelTestVoiceRef.current?.();
       stopRecognition();
     };
-  }, [stopRecognition]);
+  }, [clearUiTimers, stopRecognition]);
 
-  const handleInputChange = (raw: string) => {
-    const sanitized = raw.replace(/(?!^-)[^0-9]/g, "");
+  const allowNegative = useMemo(() => canConfigProduceNegative(config), [config]);
+  const filteredTargetedDrills = useMemo(
+    () =>
+      targetFilter === "all"
+        ? TARGETED_DRILLS
+        : TARGETED_DRILLS.filter((d) => d.category === targetFilter),
+    [targetFilter],
+  );
+
+  const isComparisonStage =
+    phase === "running" && currentProblem?.answerKind === "comparison";
+  const isMcqStage =
+    phase === "running" &&
+    !isComparisonStage &&
+    config.responseFormat === "mcq" &&
+    Boolean(currentProblem?.mcqOptions?.length);
+  const allowDecimal =
+    currentProblem?.answerKind === "decimal" ||
+    currentProblem?.answerKind === "estimate" ||
+    currentProblem?.answerKind === "fraction";
+  const allowSlash = currentProblem?.answerKind === "fraction";
+
+  useEffect(() => {
+    if (phase !== "running" || (!isMcqStage && !isComparisonStage)) return;
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const prob = currentProblemRef.current;
+      if (!prob) return;
+
+      if (e.key === " " || e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        flashPressedKey("Skip");
+        submitAttemptRef.current("skipped", null, "[skipped]");
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        void finishSession(attemptsRef.current);
+        return;
+      }
+
+      if (isComparisonStage) {
+        let sym: "<" | "=" | ">" | null = null;
+        if (e.key === "1" || e.key === "<" || e.key === "ArrowLeft") sym = "<";
+        else if (e.key === "2" || e.key === "=") sym = "=";
+        else if (e.key === "3" || e.key === ">" || e.key === "ArrowRight") sym = ">";
+        if (sym) {
+          e.preventDefault();
+          flashPressedKey(`cmp-${sym}`);
+          const res = evaluateQuantAnswer(prob, sym);
+          submitAttemptRef.current(
+            res.isCorrect ? "correct" : "wrong",
+            res.numericValue,
+            sym,
+          );
+        }
+        return;
+      }
+
+      if (isMcqStage && prob.mcqOptions) {
+        const idxMap: Record<string, number> = {
+          "1": 0,
+          "2": 1,
+          "3": 2,
+          "4": 3,
+          a: 0,
+          b: 1,
+          c: 2,
+          d: 3,
+        };
+        const idx = idxMap[e.key.toLowerCase()];
+        if (idx !== undefined && prob.mcqOptions[idx]) {
+          e.preventDefault();
+          const opt = prob.mcqOptions[idx];
+          flashPressedKey(`mcq-${idx}`);
+          const evalRes = evaluateQuantAnswer(prob, opt.value);
+          submitAttemptRef.current(
+            opt.isCorrect ? "correct" : "wrong",
+            evalRes.numericValue,
+            opt.label,
+          );
+        }
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [finishSession, flashPressedKey, isComparisonStage, isMcqStage, phase]);
+
+  // Setup tabs scroll-fade IntersectionObserver fallback (Modern Web Guidance `tabs`)
+  useEffect(() => {
+    const scroller = setupTablistRef.current;
+    if (!scroller) return;
+    if (
+      typeof CSS !== "undefined" &&
+      CSS.supports("animation-timeline", "scroll()")
+    ) {
+      return;
+    }
+    const first = scroller.firstElementChild;
+    const last = scroller.lastElementChild;
+    if (!first || !last) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, intersectionRatio } of entries) {
+          if (target === first) {
+            scroller.classList.toggle("more-start", intersectionRatio < 1);
+          } else if (target === last) {
+            scroller.classList.toggle("more-end", intersectionRatio < 1);
+          }
+        }
+      },
+      { root: scroller, threshold: 1, rootMargin: "1px" },
+    );
+    observer.observe(first);
+    observer.observe(last);
+    return () => observer.disconnect();
+  }, [phase]);
+
+  const handleSetupTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const focusedIdx = SETUP_TABS.findIndex(
+      (t) => setupTabRefs.current[t.id] === document.activeElement,
+    );
+    const startIdx =
+      focusedIdx >= 0 ? focusedIdx : SETUP_TABS.findIndex((t) => t.id === setupTab);
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (startIdx + 1) % SETUP_TABS.length;
+    else if (e.key === "ArrowLeft") {
+      nextIdx = (startIdx - 1 + SETUP_TABS.length) % SETUP_TABS.length;
+    } else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = SETUP_TABS.length - 1;
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const targetTab = SETUP_TABS[nextIdx].id;
+      setSetupTab(targetTab);
+      setupTabRefs.current[targetTab]?.focus();
+    }
+  };
+
+  const handleInputChange = (
+    raw: string,
+    source: "keyboard" | "keypad" = "keyboard",
+  ) => {
+    const prob = currentProblem;
+    const allowDec =
+      prob?.answerKind === "decimal" ||
+      prob?.answerKind === "estimate" ||
+      prob?.answerKind === "fraction";
+    const allowSl = prob?.answerKind === "fraction";
+
+    let sanitized = raw;
+    if (allowSl) {
+      sanitized = sanitized.replace(/(?!^-)[^0-9./]/g, "");
+      const slashParts = sanitized.split("/");
+      if (slashParts.length > 2) {
+        sanitized = `${slashParts[0]}/${slashParts.slice(1).join("")}`;
+      }
+    } else if (allowDec) {
+      sanitized = sanitized.replace(/(?!^-)[^0-9.]/g, "");
+      const dotParts = sanitized.split(".");
+      if (dotParts.length > 2) {
+        sanitized = `${dotParts[0]}.${dotParts.slice(1).join("")}`;
+      }
+    } else {
+      sanitized = sanitized.replace(/(?!^-)[^0-9]/g, "");
+    }
+    if (!allowNegative) {
+      sanitized = sanitized.replace(/-/g, "");
+    }
+
+    const prevVal = inputVal;
+    const hadInvalidChars = raw !== "" && raw !== sanitized && sanitized === prevVal;
+
     setInputVal(sanitized);
 
-    const prob = currentProblem;
-    if (!prob || phase !== "running") return;
-    if (sanitized === "" || sanitized === "-") return;
+    if (hadInvalidChars) {
+      triggerReject(
+        allowSl
+          ? "Digits, / or . only"
+          : allowDec
+            ? "Digits or . only"
+            : allowNegative
+              ? "Digits or − only"
+              : "Negatives disabled",
+      );
+      return;
+    }
 
-    const num = Number.parseInt(sanitized, 10);
+    if (!prob || phase !== "running") return;
+
+    const isErase = sanitized.length < prevVal.length;
+    const isAddChar = sanitized.length > prevVal.length;
+
+    if (isAddChar && firstKeystrokeRef.current === null && sanitized !== "") {
+      firstKeystrokeRef.current = performance.now();
+    }
+    if (isErase) {
+      backspaceCountRef.current += 1;
+    }
+
+    const isPureIntegerMode = !prob.answerKind || prob.answerKind === "integer";
+    const num =
+      sanitized !== "" && sanitized !== "-" && sanitized !== "." && sanitized !== "-."
+        ? Number.parseInt(sanitized, 10)
+        : Number.NaN;
+    const willAutoSubmit =
+      isPureIntegerMode &&
+      !Number.isNaN(num) &&
+      ((config.submissionMode === "exact_auto" && num === prob.answer) ||
+        (config.submissionMode === "length_auto" &&
+          sanitized.length >= String(prob.answer).length));
+
+    if (!willAutoSubmit) {
+      if (isErase) {
+        playCue("backspace", settings.soundEnabled);
+        if (source === "keypad") triggerHaptic(6);
+        triggerInputPulse("erase");
+        setKeyHint(null);
+      } else if (isAddChar || (sanitized !== prevVal && sanitized.startsWith("-"))) {
+        playCue("key", settings.soundEnabled);
+        if (source === "keypad") triggerHaptic(8);
+        triggerInputPulse("type");
+        setKeyHint(null);
+      }
+    }
+
+    if (!isPureIntegerMode || sanitized === "" || sanitized === "-") return;
     if (Number.isNaN(num)) return;
 
     if (config.submissionMode === "exact_auto") {
@@ -708,32 +1212,110 @@ export function TrainArena({
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentProblem || phase !== "running") return;
-    const trimmed = inputVal.trim();
-    if (!trimmed || trimmed === "-") return;
-    const num = Number.parseInt(trimmed, 10);
-    if (Number.isNaN(num)) return;
-    submitAttempt(num === currentProblem.answer ? "correct" : "wrong", num, trimmed);
+    const res = evaluateQuantAnswer(currentProblem, inputVal);
+    if (!res.valid) {
+      triggerReject("Enter a valid number or fraction");
+      return;
+    }
+    submitAttempt(
+      res.isCorrect ? "correct" : "wrong",
+      res.numericValue,
+      res.normalizedInput,
+    );
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (/^[0-9]$/.test(e.key)) {
+      flashPressedKey(e.key);
+      return;
+    }
+
+    if (e.key === ".") {
+      if (!allowDecimal) {
+        e.preventDefault();
+        triggerReject("Integer answer only");
+        return;
+      }
+      flashPressedKey(".");
+      return;
+    }
+
+    if (e.key === "/") {
+      if (!allowSlash) {
+        e.preventDefault();
+        triggerReject("Fractions not used here");
+        return;
+      }
+      flashPressedKey("/");
+      return;
+    }
+
+    if (e.key === "-") {
+      e.preventDefault();
+      flashPressedKey("-");
+      if (!allowNegative) {
+        triggerReject("Negatives disabled");
+        return;
+      }
+      handleInputChange(
+        inputVal.startsWith("-") ? inputVal.slice(1) : `-${inputVal}`,
+        "keyboard",
+      );
+      return;
+    }
+
+    if (e.key === "Backspace") {
+      flashPressedKey("⌫");
+      return;
+    }
+
+    if (e.key === "Delete" || e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      flashPressedKey("Clear");
+      if (inputVal.length > 0) {
+        handleInputChange("", "keyboard");
+      }
+      return;
+    }
+
+    if (e.key === "Enter") {
+      flashPressedKey("Enter");
+      if (!evaluateQuantAnswer(currentProblem!, inputVal).valid) {
+        e.preventDefault();
+        triggerReject("Enter an answer first");
+      }
+      return;
+    }
 
     if (e.key === " " || e.key.toLowerCase() === "s") {
       e.preventDefault();
+      flashPressedKey("Skip");
       submitAttempt("skipped", null, inputVal || "[skipped]");
     } else if (e.key.toLowerCase() === "r" && config.mode !== "visual") {
       e.preventDefault();
+      flashPressedKey("Repeat");
       replayAudio();
-    } else if (e.key.toLowerCase() === "v" && config.mode !== "visual") {
+    } else if (e.key.toLowerCase() === "v" && (config.mode !== "visual" || currentProblem?.chainSteps)) {
       e.preventDefault();
-      setPeekVisual((v) => !v);
+      flashPressedKey("Peek");
+      if (currentProblem?.chainSteps) {
+        setChainVisibleCount(currentProblem.chainSteps.length);
+      } else {
+        setPeekVisual((v) => !v);
+      }
     } else if (e.key === "Escape") {
       e.preventDefault();
       void finishSession(attemptsRef.current);
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      triggerReject("Numbers only");
     }
   };
 
-  const applyPreset = (presetId: Exclude<PresetId, "custom">) => {
+  const applyPreset = (presetId: Exclude<PresetId, "custom" | "targeted">) => {
     const meta = DRILL_PRESETS[presetId];
     onChangeConfig((prev) => ({
       ...structuredClone(meta.config),
@@ -741,6 +1323,47 @@ export function TrainArena({
       blindVoiceMode: prev.blindVoiceMode,
       speechRate: prev.speechRate,
       targetMs: presetId === "desk_pro" ? settings.targetMs : meta.config.targetMs,
+      targetedDrillId: null,
+      targetedDrillLabel: null,
+      targetPatternTag: null,
+      seededProblems: undefined,
+      seededSpacedCards: undefined,
+      examRule: null,
+      responseFormat: "numeric",
+    }));
+  };
+
+  const applyTargetedDrill = (drillId: ClassicTargetedDrillId) => {
+    onChangeConfig((prev) => ({
+      ...buildTargetedDrillConfig(drillId, prev),
+      examRule: null,
+      responseFormat: prev.responseFormat ?? "numeric",
+    }));
+  };
+
+  const applyOtExam = (examId: OtExamId) => {
+    onChangeConfig((prev) =>
+      buildOtExamConfig(examId, prev, {
+        responseFormat: otResponseFormat,
+        strictHideAnswer: otStrictMode,
+      }),
+    );
+  };
+
+  const applyQuantTrack = (trackId: Exclude<QuantTrackId, "spaced_review">) => {
+    onChangeConfig((prev) => buildQuantTrackConfig(trackId, prev));
+  };
+
+  const clearTargetedDrill = () => {
+    onChangeConfig((prev) => ({
+      ...prev,
+      preset: prev.preset === "targeted" ? "custom" : prev.preset,
+      targetedDrillId: null,
+      targetedDrillLabel: null,
+      targetPatternTag: null,
+      seededProblems: undefined,
+      seededSpacedCards: undefined,
+      examRule: null,
     }));
   };
 
@@ -751,7 +1374,15 @@ export function TrainArena({
         ? prev.operations.filter((x) => x !== op)
         : [...prev.operations, op];
       if (nextOps.length === 0) return prev;
-      return { ...prev, preset: "custom", operations: nextOps };
+      return {
+        ...prev,
+        preset: "custom",
+        operations: nextOps,
+        targetedDrillId: null,
+        targetedDrillLabel: null,
+        targetPatternTag: null,
+        seededProblems: undefined,
+      };
     });
   };
 
@@ -786,6 +1417,20 @@ export function TrainArena({
         : `#${attempts.length + 1}`;
     const showVisualEquation =
       config.mode === "visual" || !config.blindVoiceMode || peekVisual;
+    const stageFlashClass = stageFlash ? ` flash-${stageFlash.kind}` : "";
+    const inputPulseClass = inputPulse ? ` pulse-${inputPulse.kind}` : "";
+    const expectedAnswerLen = String(currentProblem.answer).length;
+    const examNetSoFar = config.examRule
+      ? Number(
+          attempts
+            .reduce((sum, a) => {
+              if (a.status === "correct") return sum + config.examRule!.correctPts;
+              if (a.status === "wrong") return sum + config.examRule!.wrongPts;
+              return sum + config.examRule!.skipPts;
+            }, 0)
+            .toFixed(2),
+        )
+      : null;
 
     return (
       <div className="stack-sm">
@@ -793,6 +1438,16 @@ export function TrainArena({
           <span>
             {config.format === "timed" ? "Left" : "Time"}{" "}
             <strong>{timeLabel}</strong> · {progressLabel}
+            {examNetSoFar !== null && config.examRule && (
+              <>
+                {" "}
+                · Net{" "}
+                <strong>
+                  {examNetSoFar > 0 ? `+${examNetSoFar}` : examNetSoFar} /{" "}
+                  {config.examRule.passTarget}
+                </strong>
+              </>
+            )}
           </span>
           <span>
             Avg{" "}
@@ -804,25 +1459,44 @@ export function TrainArena({
           </span>
         </div>
 
-        <section className="problem-card" aria-label="Active math problem">
+        {(config.examRule || config.format === "fixed") && (
+          <progress
+            className="exam-progress"
+            value={Math.min(config.questionCount, attempts.length)}
+            max={Math.max(1, config.questionCount)}
+            aria-label="Session question progress"
+          />
+        )}
+
+        <section
+          className={`problem-card${stageFlashClass}`}
+          aria-label="Active math problem"
+        >
           <div className="stage-top-bar">
-            <span className="status-pill is-neutral">
-              {config.mode === "visual" ? (
-                <>
-                  <Eye size={14} aria-hidden="true" /> Visual
-                </>
-              ) : config.mode === "voice_keys" ? (
-                <>
-                  <Headphones size={14} aria-hidden="true" /> Audio (
-                  {config.speechRate}×)
-                </>
-              ) : (
-                <>
-                  <Mic size={14} aria-hidden="true" /> Voice (
-                  {config.speechRate}×)
-                </>
+            <div className="badge-row">
+              <span className="status-pill is-neutral">
+                {config.mode === "visual" ? (
+                  <>
+                    <Eye size={14} aria-hidden="true" /> Visual
+                  </>
+                ) : config.mode === "voice_keys" ? (
+                  <>
+                    <Headphones size={14} aria-hidden="true" /> Audio (
+                    {config.speechRate}×)
+                  </>
+                ) : (
+                  <>
+                    <Mic size={14} aria-hidden="true" /> Voice (
+                    {config.speechRate}×)
+                  </>
+                )}
+              </span>
+              {config.targetedDrillLabel && (
+                <span className="status-pill is-neutral">
+                  Target: {config.targetedDrillLabel}
+                </span>
               )}
-            </span>
+            </div>
 
             <div className="toolbar">
               {config.mode !== "visual" && (
@@ -929,12 +1603,61 @@ export function TrainArena({
             </div>
           )}
 
+          {currentProblem.promptSubtitle && (
+            <p className="prompt-subtitle">{currentProblem.promptSubtitle}</p>
+          )}
+
           {showVisualEquation || (!ttsSupported && !settings.cloudTtsEnabled) ? (
-            <div className="equation-display">
-              {currentProblem.displayText}
-            </div>
+            currentProblem.chainSteps ? (
+              <div key={currentProblem.id} className="chain-stage">
+                <div className="chain-steps-row" aria-live="polite">
+                  {currentProblem.chainSteps
+                    .slice(0, Math.max(1, chainVisibleCount))
+                    .map((step, i) => (
+                      <span
+                        key={i}
+                        className={`chain-step-chip mono${
+                          i === Math.max(1, chainVisibleCount) - 1 ? " is-latest" : ""
+                        }`}
+                      >
+                        {step}
+                      </span>
+                    ))}
+                  {chainVisibleCount >= currentProblem.chainSteps.length && (
+                    <span className="chain-step-chip mono is-latest">= ?</span>
+                  )}
+                </div>
+                <progress
+                  className="exam-progress"
+                  value={Math.min(currentProblem.chainSteps.length, chainVisibleCount)}
+                  max={currentProblem.chainSteps.length}
+                  aria-label="Chained step progress"
+                />
+                {chainVisibleCount < currentProblem.chainSteps.length && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setChainVisibleCount(currentProblem.chainSteps!.length)
+                    }
+                  >
+                    Reveal Full Chain (V)
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div
+                key={currentProblem.id}
+                className="equation-display is-entering"
+              >
+                {currentProblem.displayText}
+              </div>
+            )
           ) : (
-            <div className="equation-display">
+            <div
+              key={currentProblem.id}
+              className="equation-display is-entering"
+            >
               <span className="hint" style={{ fontSize: "1.05rem" }}>
                 Blind Audio Active — tap <strong>Peek</strong> or press{" "}
                 <strong>V</strong>
@@ -942,136 +1665,328 @@ export function TrainArena({
             </div>
           )}
 
-          <form
-            id="drill-answer-form"
-            className="answer-form"
-            onSubmit={handleFormSubmit}
-          >
-            {config.ranges.sub.allowNegative && (
-              <button
-                type="button"
-                className="btn"
-                aria-label="Toggle negative sign"
-                style={{
-                  minBlockSize: "56px",
-                  minInlineSize: "50px",
-                  fontSize: "1.25rem",
-                  fontWeight: 700,
-                }}
-                onPointerDown={(e) => {
-                  if (showKeypad || isCoarsePointer) {
-                    e.preventDefault();
-                  }
-                }}
-                onClick={() => {
-                  handleInputChange(
-                    inputVal.startsWith("-") ? inputVal.slice(1) : `-${inputVal}`,
-                  );
-                  focusIfHardwareKeyboard();
-                }}
+          {isComparisonStage ? (
+            <div className="compare-grid" role="group" aria-label="Comparison choices">
+              {(
+                [
+                  { sym: "<", label: "Left Smaller", keyHintLabel: "1 / <" },
+                  { sym: "=", label: "Equal", keyHintLabel: "2 / =" },
+                  { sym: ">", label: "Left Larger", keyHintLabel: "3 / >" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.sym}
+                  type="button"
+                  className={`compare-btn${pressedKey === `cmp-${opt.sym}` ? " is-pressed" : ""}`}
+                  onPointerDown={() => flashPressedKey(`cmp-${opt.sym}`)}
+                  onClick={() => {
+                    const res = evaluateQuantAnswer(currentProblem, opt.sym);
+                    submitAttempt(
+                      res.isCorrect ? "correct" : "wrong",
+                      res.numericValue,
+                      opt.sym,
+                    );
+                  }}
+                >
+                  <span className="compare-sym mono">{opt.sym}</span>
+                  <span className="hint">
+                    {opt.label} (<kbd>{opt.keyHintLabel}</kbd>)
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : isMcqStage && currentProblem.mcqOptions ? (
+            <div className="mcq-grid" role="group" aria-label="Multiple choice answers">
+              {currentProblem.mcqOptions.map((opt, idx) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`mcq-btn${pressedKey === `mcq-${idx}` ? " is-pressed" : ""}`}
+                  onPointerDown={() => flashPressedKey(`mcq-${idx}`)}
+                  onClick={() => {
+                    const evalRes = evaluateQuantAnswer(currentProblem, opt.value);
+                    submitAttempt(
+                      opt.isCorrect ? "correct" : "wrong",
+                      evalRes.numericValue,
+                      opt.label,
+                    );
+                  }}
+                >
+                  <span className="mcq-key-badge mono">{idx + 1}</span>
+                  <span className="mcq-label mono">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <form
+                id="drill-answer-form"
+                className="answer-form"
+                onSubmit={handleFormSubmit}
               >
-                ±
-              </button>
-            )}
-            <label htmlFor="drill-answer-input" className="visually-hidden">
-              Integer answer
-            </label>
-            <input
-              ref={inputRef}
-              id="drill-answer-input"
-              className="answer-input"
-              type="text"
-              inputMode={showKeypad ? "none" : "numeric"}
-              readOnly={showKeypad && isCoarsePointer}
-              pattern="-?[0-9]*"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="done"
-              value={inputVal}
-              onChange={(e) => handleInputChange(e.target.value)}
-              onKeyDown={handleInputKeyDown}
-              onFocus={(e) => {
-                if (showKeypad && isCoarsePointer) {
-                  e.currentTarget.blur();
-                }
-              }}
-              placeholder={
-                config.submissionMode === "enter" ? "Answer" : "Type answer"
-              }
-            />
-            {config.submissionMode === "enter" && !showKeypad && (
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ minBlockSize: "56px" }}
-              >
-                Submit
-              </button>
-            )}
-          </form>
-
-          <div className="badge-row">
-            <button
-              type="button"
-              className="btn btn-sm"
-              aria-expanded={showKeypad}
-              onClick={() => {
-                const next = !showKeypad;
-                setShowKeypad(next);
-                if (next && isCoarsePointer) {
-                  inputRef.current?.blur();
-                } else if (!isCoarsePointer) {
-                  inputRef.current?.focus();
-                }
-              }}
-            >
-              {showKeypad ? "Hide Keypad" : "Touch Keypad"}
-            </button>
-            <span className="hint">
-              Pace target: {(config.targetMs / 1000).toFixed(1)}s · Current:{" "}
-              <span className="mono">{(problemElapsedMs / 1000).toFixed(1)}s</span>
-            </span>
-          </div>
-
-          {showKeypad && (
-            <div className="keypad-grid" role="group" aria-label="Numeric keypad">
-              {["7", "8", "9", "4", "5", "6", "1", "2", "3", "-", "0", "⌫"].map(
-                (key) => (
+                {allowNegative && (
                   <button
-                    key={key}
                     type="button"
-                    className="keypad-btn"
+                    className={`btn${pressedKey === "-" ? " is-pressed" : ""}`}
+                    aria-label="Toggle negative sign"
+                    style={{
+                      minBlockSize: "56px",
+                      minInlineSize: "50px",
+                      fontSize: "1.25rem",
+                      fontWeight: 700,
+                    }}
                     onPointerDown={(e) => {
-                      if (showKeypad) {
+                      flashPressedKey("-");
+                      if (showKeypad || isCoarsePointer) {
                         e.preventDefault();
                       }
                     }}
                     onClick={() => {
-                      if (key === "⌫") {
-                        handleInputChange(inputVal.slice(0, -1));
-                      } else if (key === "-") {
-                        handleInputChange(
-                          inputVal.startsWith("-")
-                            ? inputVal.slice(1)
-                            : `-${inputVal}`,
-                        );
-                      } else {
-                        handleInputChange(`${inputVal}${key}`);
-                      }
+                      handleInputChange(
+                        inputVal.startsWith("-") ? inputVal.slice(1) : `-${inputVal}`,
+                        "keypad",
+                      );
                       focusIfHardwareKeyboard();
                     }}
                   >
-                    {key}
+                    ±
                   </button>
-                ),
+                )}
+                <label htmlFor="drill-answer-input" className="visually-hidden">
+                  {allowSlash
+                    ? "Fraction or decimal answer"
+                    : allowDecimal
+                      ? "Decimal answer"
+                      : "Integer answer"}
+                </label>
+                <input
+                  ref={inputRef}
+                  id="drill-answer-input"
+                  className={`answer-input${inputPulseClass}${stageFlash ? ` flash-${stageFlash.kind}` : ""}`}
+                  type="text"
+                  inputMode={
+                    showKeypad ? "none" : allowSlash ? "text" : allowDecimal ? "decimal" : "numeric"
+                  }
+                  readOnly={showKeypad && isCoarsePointer}
+                  pattern={
+                    allowSlash
+                      ? "-?[0-9./]*"
+                      : allowDecimal
+                        ? "-?[0-9.]*"
+                        : "-?[0-9]*"
+                  }
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="done"
+                  value={inputVal}
+                  onChange={(e) => handleInputChange(e.target.value, "keyboard")}
+                  onKeyDown={handleInputKeyDown}
+                  onFocus={(e) => {
+                    if (showKeypad && isCoarsePointer) {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder={
+                    allowSlash
+                      ? "e.g. 5/12"
+                      : allowDecimal
+                        ? "Decimal"
+                        : config.submissionMode === "enter"
+                          ? "Answer"
+                          : "Type answer"
+                  }
+                />
+                {(config.submissionMode === "enter" || allowDecimal) && !showKeypad && (
+                  <button
+                    type="submit"
+                    className={`btn btn-primary${pressedKey === "Enter" ? " is-pressed" : ""}`}
+                    style={{ minBlockSize: "56px" }}
+                  >
+                    Submit
+                  </button>
+                )}
+              </form>
+
+              {config.submissionMode === "length_auto" && !allowDecimal && (
+                <div
+                  className="digit-slots"
+                  aria-hidden="true"
+                  title="Auto-submits when all digit slots are filled"
+                >
+                  {Array.from({ length: expectedAnswerLen }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`digit-slot${idx < inputVal.length ? " is-filled" : ""}`}
+                    />
+                  ))}
+                </div>
               )}
-              {config.submissionMode === "enter" && (
+            </>
+          )}
+
+          {keyHint && (
+            <div className="key-hint-inline" role="status" aria-live="polite">
+              {keyHint}
+            </div>
+          )}
+
+          {!isMcqStage && !isComparisonStage && (
+            <div className="badge-row">
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-expanded={showKeypad}
+                onClick={() => {
+                  const next = !showKeypad;
+                  setShowKeypad(next);
+                  if (next && isCoarsePointer) {
+                    inputRef.current?.blur();
+                  } else if (!isCoarsePointer) {
+                    inputRef.current?.focus();
+                  }
+                }}
+              >
+                {showKeypad ? "Hide Keypad" : "Touch Keypad"}
+              </button>
+              <span className="hint">
+                Pace target: {(config.targetMs / 1000).toFixed(1)}s · Current:{" "}
+                <span className="mono">{(problemElapsedMs / 1000).toFixed(1)}s</span>
+              </span>
+            </div>
+          )}
+
+          {!isCoarsePointer && (
+            <div className="keystroke-strip" aria-hidden="true">
+              <span
+                className={`kbd-pill${pressedKey === "Enter" ? " is-active" : ""}`}
+              >
+                <kbd>
+                  {isMcqStage
+                    ? "1–4"
+                    : isComparisonStage
+                      ? "1–3"
+                      : config.submissionMode === "enter" || allowDecimal
+                        ? "Enter"
+                        : config.submissionMode === "exact_auto"
+                          ? "Auto Exact"
+                          : "Auto Len"}
+                </kbd>{" "}
+                Submit
+              </span>
+              {!isMcqStage && !isComparisonStage && (
+                <span
+                  className={`kbd-pill${pressedKey === "Clear" ? " is-active" : ""}`}
+                >
+                  <kbd>C</kbd> Clear
+                </span>
+              )}
+              <span
+                className={`kbd-pill${pressedKey === "Skip" ? " is-active" : ""}`}
+              >
+                <kbd>Space</kbd> Skip
+              </span>
+              {config.mode !== "visual" && (
+                <>
+                  <span
+                    className={`kbd-pill${pressedKey === "Repeat" ? " is-active" : ""}`}
+                  >
+                    <kbd>R</kbd> Repeat
+                  </span>
+                  <span
+                    className={`kbd-pill${pressedKey === "Peek" ? " is-active" : ""}`}
+                  >
+                    <kbd>V</kbd> Peek
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+          {showKeypad && !isMcqStage && !isComparisonStage && (
+            <div className="keypad-grid" role="group" aria-label="Numeric keypad">
+              {["7", "8", "9", "4", "5", "6", "1", "2", "3", "-", "0", "⌫"].map(
+                (key) => {
+                  const isNegKey = key === "-";
+                  const negDisabled = isNegKey && !allowNegative;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`keypad-btn${pressedKey === key ? " is-pressed" : ""}`}
+                      aria-disabled={negDisabled ? "true" : undefined}
+                      onPointerDown={(e) => {
+                        flashPressedKey(key);
+                        if (showKeypad) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onClick={() => {
+                        if (key === "⌫") {
+                          handleInputChange(inputVal.slice(0, -1), "keypad");
+                        } else if (key === "-") {
+                          if (!allowNegative) {
+                            triggerReject("Negatives disabled");
+                          } else {
+                            handleInputChange(
+                              inputVal.startsWith("-")
+                                ? inputVal.slice(1)
+                                : `-${inputVal}`,
+                              "keypad",
+                            );
+                          }
+                        } else {
+                          handleInputChange(`${inputVal}${key}`, "keypad");
+                        }
+                        focusIfHardwareKeyboard();
+                      }}
+                    >
+                      {key}
+                    </button>
+                  );
+                },
+              )}
+              {allowDecimal && (
+                <div className="keypad-extra-row">
+                  <button
+                    type="button"
+                    className={`keypad-btn${pressedKey === "." ? " is-pressed" : ""}`}
+                    onPointerDown={(e) => {
+                      flashPressedKey(".");
+                      if (showKeypad) e.preventDefault();
+                    }}
+                    onClick={() => {
+                      handleInputChange(`${inputVal}.`, "keypad");
+                      focusIfHardwareKeyboard();
+                    }}
+                  >
+                    .
+                  </button>
+                  {allowSlash && (
+                    <button
+                      type="button"
+                      className={`keypad-btn${pressedKey === "/" ? " is-pressed" : ""}`}
+                      onPointerDown={(e) => {
+                        flashPressedKey("/");
+                        if (showKeypad) e.preventDefault();
+                      }}
+                      onClick={() => {
+                        handleInputChange(`${inputVal}/`, "keypad");
+                        focusIfHardwareKeyboard();
+                      }}
+                    >
+                      /
+                    </button>
+                  )}
+                </div>
+              )}
+              {(config.submissionMode === "enter" || allowDecimal) && (
                 <button
                   type="submit"
                   form="drill-answer-form"
-                  className="btn btn-primary keypad-submit-btn"
+                  className={`btn btn-primary keypad-submit-btn${pressedKey === "Enter" ? " is-pressed" : ""}`}
                   onPointerDown={(e) => {
+                    flashPressedKey("Enter");
                     if (showKeypad && isCoarsePointer) {
                       e.preventDefault();
                     }
@@ -1118,11 +2033,22 @@ export function TrainArena({
                 .map((att) => (
                   <div key={att.seq} className="tape-row">
                     <span className="mono">
-                      #{att.seq} · {formatProblemDisplay(att.op, att.a, att.b)} ={" "}
-                      <strong>{att.correctAnswer}</strong>
+                      {config.examRule?.strictHideAnswer ? (
+                        <>#{att.seq} · {att.promptText}</>
+                      ) : (
+                        <>
+                          #{att.seq} · {att.promptText} ={" "}
+                          <strong>{att.expectedDisplay}</strong>
+                        </>
+                      )}
                     </span>
                     <span className="badge-row">
-                      {att.status === "correct" ? (
+                      {config.examRule?.strictHideAnswer ? (
+                        <span className="status-pill is-neutral">
+                          {att.status === "skipped" ? "Skipped" : "Logged"} ·{" "}
+                          {(att.reactionMs / 1000).toFixed(2)}s
+                        </span>
+                      ) : att.status === "correct" ? (
                         <span
                           className={`status-pill ${att.isSlow ? "is-warn" : "is-ok"}`}
                         >
@@ -1132,7 +2058,7 @@ export function TrainArena({
                       ) : (
                         <span className="status-pill is-err">
                           {att.status === "wrong"
-                            ? `Entered ${att.userAnswer}`
+                            ? `Entered ${att.rawInput || att.userAnswer}`
                             : att.status}{" "}
                           · {(att.reactionMs / 1000).toFixed(2)}s
                         </span>
@@ -1168,6 +2094,59 @@ export function TrainArena({
             Math.min(latencies.length - 1, Math.ceil(0.9 * latencies.length) - 1)
           ]
         : 0;
+    const keystrokeSamples = attempts.filter(
+      (a): a is LocalAttempt & { firstKeystrokeMs: number } =>
+        a.firstKeystrokeMs !== null,
+    );
+    const meanThinkMs =
+      keystrokeSamples.length > 0
+        ? Math.round(
+            keystrokeSamples.reduce((s, a) => s + a.firstKeystrokeMs, 0) /
+              keystrokeSamples.length,
+          )
+        : null;
+    const meanTypeMs =
+      keystrokeSamples.length > 0
+        ? Math.round(
+            keystrokeSamples.reduce(
+              (s, a) => s + Math.max(0, a.reactionMs - a.firstKeystrokeMs),
+              0,
+            ) / keystrokeSamples.length,
+          )
+        : null;
+    const ppmNumeric = savedSession
+      ? savedSession.ppm
+      : Number(((correct / Math.max(1000, elapsedMs)) * 60_000).toFixed(1));
+    const computedNetScore =
+      savedSession?.netScore !== undefined && savedSession?.netScore !== null
+        ? savedSession.netScore
+        : config.examRule
+          ? Number(
+              attempts
+                .reduce((sum, a) => {
+                  if (a.status === "correct") return sum + config.examRule!.correctPts;
+                  if (a.status === "wrong") return sum + config.examRule!.wrongPts;
+                  return sum + config.examRule!.skipPts;
+                }, 0)
+                .toFixed(2),
+            )
+          : null;
+    const minuteSplits =
+      savedSession?.minuteSplits && savedSession.minuteSplits.length > 0
+        ? savedSession.minuteSplits
+        : computeMinuteSplits(attempts, elapsedMs);
+    const fatigue = computeFatigueSummary(minuteSplits);
+    const benchmark = evaluateIndustryBenchmark({
+      preset:
+        savedSession?.preset ??
+        (config.targetedDrillId ? `targeted_${config.targetedDrillId}` : config.preset),
+      correctCount: correct,
+      totalAttempts: total,
+      netScore: computedNetScore,
+      passTarget: savedSession?.passTarget ?? config.examRule?.passTarget ?? null,
+      ppm: ppmNumeric,
+      elapsedMs,
+    });
 
     return (
       <div className="stack-lg">
@@ -1204,6 +2183,9 @@ export function TrainArena({
                     blindVoiceMode: prev.blindVoiceMode,
                     speechRate: prev.speechRate,
                     operationWeights: weaknessWeights,
+                    targetedDrillId: null,
+                    targetedDrillLabel: null,
+                    examRule: null,
                   }));
                   setPhase("setup");
                 }}
@@ -1228,6 +2210,22 @@ export function TrainArena({
           </div>
 
           <div className="hud-strip">
+            {computedNetScore !== null && (
+              <div className="hud-metric">
+                <span className="hud-label">Net Score</span>
+                <span className="hud-value tabular">
+                  {computedNetScore > 0 ? `+${computedNetScore}` : computedNetScore}
+                  {benchmark.passed !== undefined && (
+                    <span
+                      className={`status-pill ${benchmark.passed ? "is-ok" : "is-err"}`}
+                      style={{ marginInlineStart: "0.45rem", verticalAlign: "middle" }}
+                    >
+                      {benchmark.passed ? "PASS" : "BELOW CUTOFF"}
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
             <div className="hud-metric">
               <span className="hud-label">Score</span>
               <span className="hud-value tabular">
@@ -1236,12 +2234,7 @@ export function TrainArena({
             </div>
             <div className="hud-metric">
               <span className="hud-label">Throughput</span>
-              <span className="hud-value tabular">
-                {savedSession
-                  ? savedSession.ppm
-                  : ((correct / Math.max(1000, elapsedMs)) * 60_000).toFixed(1)}{" "}
-                Q/min
-              </span>
+              <span className="hud-value tabular">{ppmNumeric} Q/min</span>
             </div>
             <div className="hud-metric">
               <span className="hud-label">Accuracy</span>
@@ -1253,7 +2246,96 @@ export function TrainArena({
                 {(meanMs / 1000).toFixed(2)}s / {(p90Ms / 1000).toFixed(2)}s
               </span>
             </div>
+            {meanThinkMs !== null && meanTypeMs !== null && (
+              <div className="hud-metric">
+                <span className="hud-label">Think / Type Split</span>
+                <span className="hud-value tabular">
+                  {(meanThinkMs / 1000).toFixed(2)}s / {(meanTypeMs / 1000).toFixed(2)}s
+                </span>
+              </div>
+            )}
           </div>
+
+          <div className="benchmark-card" style={{ marginBlockStart: "1rem" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.65rem",
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <strong style={{ fontSize: "0.9375rem" }}>
+                  {benchmark.benchmarkName}
+                </strong>
+                <p className="hint">{benchmark.note}</p>
+              </div>
+              <div className="badge-row">
+                <span
+                  className={`status-pill ${
+                    benchmark.passed === false ? "is-warn" : "is-ok"
+                  }`}
+                >
+                  {benchmark.tier}
+                </span>
+                <span className="status-pill is-neutral">
+                  {benchmark.percentileLabel}
+                </span>
+              </div>
+            </div>
+            <progress
+              className="benchmark-progress"
+              value={benchmark.meterValue}
+              max={benchmark.meterMax}
+              aria-label={`${benchmark.benchmarkName} score meter`}
+            />
+          </div>
+
+          {fatigue && (
+            <figure className="fatigue-chart-wrap" style={{ margin: "1rem 0 0" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                  marginBlockEnd: "0.5rem",
+                }}
+              >
+                <strong style={{ fontSize: "0.9rem" }}>
+                  Minute-by-Minute Endurance &amp; Fatigue
+                </strong>
+                <span
+                  className={`status-pill ${
+                    fatigue.decayPct > 12 ? "is-warn" : "is-ok"
+                  }`}
+                >
+                  {fatigue.label}
+                </span>
+              </div>
+              <div className="fatigue-bars">
+                {minuteSplits.map((split) => (
+                  <div key={split.minute} className="fatigue-col">
+                    <span className="hint mono">
+                      {(split.meanMs / 1000).toFixed(2)}s
+                    </span>
+                    <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700 }}>
+                      {split.accuracyPct}%
+                    </span>
+                    <span className="status-pill is-neutral mono">
+                      Min {split.minute} ({split.attempted}Q)
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <figcaption className="hint" style={{ marginBlockStart: "0.35rem" }}>
+                Compares mean response speed and accuracy per minute across the session.
+              </figcaption>
+            </figure>
+          )}
         </section>
 
         <section className="panel" aria-labelledby="debrief-issues-heading">
@@ -1283,12 +2365,17 @@ export function TrainArena({
               {(savedAttempts.length > 0 ? issues : fallbackIssues).map(
                 (item, idx) => {
                   const isPersisted = "id" in item;
-                  const trick = analyzeProblemTrick(
-                    item.op,
-                    item.a,
-                    item.b,
-                    item.correctAnswer,
-                  );
+                  const fallbackMatch = !isPersisted
+                    ? item
+                    : attempts.find((a) => a.seq === item.seq);
+                  const trick =
+                    (!isPersisted ? item.trickOverride : fallbackMatch?.trickOverride) ??
+                    analyzeProblemTrick(
+                      item.op,
+                      item.a,
+                      item.b,
+                      item.correctAnswer,
+                    );
                   const errCat = isPersisted
                     ? item.errorCategory
                     : classifyAttemptError({
@@ -1298,6 +2385,11 @@ export function TrainArena({
                         reactionMs: item.reactionMs,
                         targetMs: config.targetMs,
                       });
+                  const displayPrompt =
+                    item.promptText ?? formatProblemDisplay(item.op, item.a, item.b);
+                  const displayExpected =
+                    item.expectedDisplay ?? String(item.correctAnswer);
+                  const displayYours = item.rawInput || (item.userAnswer !== null ? String(item.userAnswer) : "—");
                   return (
                     <div
                       key={isPersisted ? item.id : idx}
@@ -1317,8 +2409,7 @@ export function TrainArena({
                           className="mono"
                           style={{ fontSize: "1.05rem", fontWeight: 700 }}
                         >
-                          {formatProblemDisplay(item.op, item.a, item.b)} ={" "}
-                          {item.correctAnswer}
+                          {displayPrompt} → {displayExpected}
                         </span>
                         <div className="badge-row">
                           <span
@@ -1329,9 +2420,9 @@ export function TrainArena({
                             {ERROR_CATEGORY_LABEL[errCat]} ·{" "}
                             {(item.reactionMs / 1000).toFixed(2)}s
                           </span>
-                          {item.userAnswer !== null && item.status === "wrong" && (
+                          {item.status === "wrong" && (
                             <span className="status-pill is-neutral">
-                              Yours: {item.userAnswer}
+                              Yours: {displayYours}
                             </span>
                           )}
                           {isPersisted && (
@@ -1351,8 +2442,16 @@ export function TrainArena({
                           color: "var(--text-secondary)",
                         }}
                       >
-                        <strong>{trick.strategyName}:</strong>{" "}
-                        {trick.steps.join(" ")}
+                        {isPersisted && item.promptText ? (
+                          <>
+                            <strong>Shortcut / Rule:</strong> {item.trickSummary}
+                          </>
+                        ) : (
+                          <>
+                            <strong>{trick.strategyName}:</strong>{" "}
+                            {trick.steps.join(" ")}
+                          </>
+                        )}
                       </p>
                     </div>
                   );
@@ -1365,17 +2464,25 @@ export function TrainArena({
     );
   }
 
+  const activeTargetedMeta = getTargetedDrillMeta(
+    config.targetedDrillId as ClassicTargetedDrillId | null | undefined,
+  );
+  const activeOtMeta = getOtExamMeta(config.targetedDrillId);
+  const activeTrackMeta = getQuantTrackMeta(config.targetedDrillId);
+  const srSummary = summarizeSpacedDeck(spacedCards);
+  const unreviewedCount = overview?.unreviewedIssuesCount ?? 0;
+  const weakPatterns = overview?.weakPatterns ?? [];
+
   return (
     <div className="stack-lg">
       <section className="panel" aria-labelledby="setup-heading">
         <div className="section-header">
           <div>
             <h2 id="setup-heading" className="section-title">
-              Configure Mental Math Drill
+              Configure Mental Math &amp; Quant Studio
             </h2>
             <p className="section-sub">
-              Pure integer arithmetic (+, −, ×, ÷) calibrated for quant desk
-              speed and auditory retention.
+              Integer arithmetic, industry OT exams (+1/−1), quant interview tracks, and SM-2 spaced review.
             </p>
           </div>
           <button
@@ -1387,6 +2494,79 @@ export function TrainArena({
             <Play size={16} aria-hidden="true" /> Start Drill
           </button>
         </div>
+
+        {config.targetedDrillLabel && (
+          <div className="target-banner" role="status">
+            <div style={{ display: "grid", gap: "0.18rem" }}>
+              <strong style={{ fontSize: "0.9rem" }}>
+                Active Target: {config.targetedDrillLabel}
+              </strong>
+              <span className="hint" style={{ color: "var(--text-secondary)" }}>
+                {activeTargetedMeta?.focusCue ??
+                  activeOtMeta?.subtitle ??
+                  activeTrackMeta?.focusCue ??
+                  (config.targetedDrillId === "spaced_review"
+                    ? "SM-2 Leitner spaced review of your due weak facts and patterns."
+                    : config.targetedDrillId === "mistake_replay"
+                      ? "Replays your recent missed/slow problems interleaved with fresh sibling variations."
+                      : "Focused repetition on your weak arithmetic pattern.")}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={clearTargetedDrill}
+            >
+              Clear Target
+            </button>
+          </div>
+        )}
+
+        <div
+          ref={setupTablistRef}
+          role="tablist"
+          aria-label="Training tracks"
+          className="games-tablist"
+          style={{ marginBlockEnd: "1rem" }}
+          onKeyDown={handleSetupTabKeyDown}
+          {...({ focusgroup: "tablist nomemory" } as Record<string, string>)}
+        >
+          {SETUP_TABS.map((tab) => {
+            const isSelected = setupTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  setupTabRefs.current[tab.id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`${setupUid}-tab-${tab.id}`}
+                className="games-tab"
+                aria-selected={isSelected}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => setSetupTab(tab.id)}
+                {...(isSelected ? { focusgroupstart: "" } : {})}
+              >
+                {tab.label}
+                {tab.id === "spaced" && srSummary.dueCount > 0 && (
+                  <span
+                    className="nav-badge"
+                    style={{ marginInlineStart: "0.4rem" }}
+                  >
+                    {srSummary.dueCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby={`${setupUid}-tab-classic`}
+          hidden={setupTab !== "classic"}
+        >
 
         <div className="config-grid">
           <fieldset className="control-group">
@@ -1551,6 +2731,38 @@ export function TrainArena({
                 <option value={10}>10s cutoff</option>
               </select>
             </div>
+            <div
+              style={{
+                marginBlockStart: "0.6rem",
+                display: "flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+                Answer Format:
+              </span>
+              {(
+                [
+                  { id: "numeric", label: "Type Number" },
+                  { id: "mcq", label: "4-Choice Trap MCQ" },
+                ] as Array<{ id: ResponseFormat; label: string }>
+              ).map((fmt) => (
+                <div key={fmt.id} className="choice-chip">
+                  <input
+                    type="radio"
+                    id={`resp-fmt-${fmt.id}`}
+                    name="resp-format"
+                    checked={(config.responseFormat ?? "numeric") === fmt.id}
+                    onChange={() =>
+                      onChangeConfig((c) => ({ ...c, responseFormat: fmt.id }))
+                    }
+                  />
+                  <label htmlFor={`resp-fmt-${fmt.id}`}>{fmt.label}</label>
+                </div>
+              ))}
+            </div>
           </fieldset>
 
           <fieldset className="control-group">
@@ -1620,60 +2832,397 @@ export function TrainArena({
             4. Quant Drill Presets
           </h3>
           <div className="preset-grid-cards">
-            {(Object.keys(DRILL_PRESETS) as Array<Exclude<PresetId, "custom">>).map(
-              (id) => {
-                const preset = DRILL_PRESETS[id];
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className="subgrid-card"
-                    aria-pressed={config.preset === id}
-                    onClick={() => applyPreset(id)}
+            {(
+              Object.keys(DRILL_PRESETS) as Array<
+                Exclude<PresetId, "custom" | "targeted">
+              >
+            ).map((id) => {
+              const preset = DRILL_PRESETS[id];
+              const isPressed =
+                config.preset === id && !config.targetedDrillId;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="subgrid-card"
+                  aria-pressed={isPressed}
+                  onClick={() => applyPreset(id)}
+                >
+                  <span className="preset-name">{preset.name}</span>
+                  <span className="preset-desc">{preset.subtitle}</span>
+                  <span className="status-pill is-neutral">{preset.badge}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Targeted Skill Drills */}
+        <div style={{ marginBlockStart: "1.35rem" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.65rem",
+              flexWrap: "wrap",
+              marginBlockEnd: "0.65rem",
+            }}
+          >
+            <h3
+              style={{
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                color: "var(--text-secondary)",
+              }}
+            >
+              5. Targeted Skill Drills
+            </h3>
+            <div className="badge-row" role="group" aria-label="Targeted drill categories">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "speed", label: "Speed & Shortcuts" },
+                  { id: "accuracy", label: "Accuracy & Load" },
+                  { id: "voice", label: "Voice" },
+                ] as Array<{ id: TargetFilter; label: string }>
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={`btn btn-sm${targetFilter === cat.id ? " btn-primary" : ""}`}
+                  aria-pressed={targetFilter === cat.id}
+                  onClick={() => setTargetFilter(cat.id)}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {targetFilter === "all" && (onStartMistakeReplay || weakPatterns.length > 0) && (
+            <div className="telemetry-targets-grid" style={{ marginBlockEnd: "0.75rem" }}>
+              {onStartMistakeReplay && (
+                <div className="panel-subtle" style={{ display: "grid", gap: "0.45rem" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                    }}
                   >
-                    <span className="preset-name">{preset.name}</span>
-                    <span className="preset-desc">{preset.subtitle}</span>
-                    <span className="status-pill is-neutral">{preset.badge}</span>
+                    <strong style={{ fontSize: "0.875rem" }}>
+                      Mistake &amp; Slow-Solve Replay
+                    </strong>
+                    <span className="status-pill is-neutral mono">
+                      {unreviewedCount} unreviewed
+                    </span>
+                  </div>
+                  <p className="hint">
+                    Drills your flagged misses alongside fresh sibling variations.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={loadingReplay}
+                    aria-pressed={config.targetedDrillId === "mistake_replay"}
+                    style={{ justifySelf: "start" }}
+                    onClick={async () => {
+                      setLoadingReplay(true);
+                      try {
+                        await onStartMistakeReplay();
+                      } finally {
+                        setLoadingReplay(false);
+                      }
+                    }}
+                  >
+                    <Play size={13} aria-hidden="true" />{" "}
+                    {loadingReplay ? "Building Replay…" : "Load Replay Queue"}
+                  </button>
+                </div>
+              )}
+
+              {onStartPatternFocus && weakPatterns.length > 0 && (
+                <div className="panel-subtle" style={{ display: "grid", gap: "0.45rem" }}>
+                  <strong style={{ fontSize: "0.875rem" }}>
+                    Weak Pattern Focus (From Telemetry)
+                  </strong>
+                  <p className="hint">
+                    Tap any bottleneck tag to generate 15 problems matching that exact structure.
+                  </p>
+                  <div className="badge-row">
+                    {weakPatterns.slice(0, 3).map((pat) => {
+                      const isActivePattern =
+                        config.targetedDrillId === "pattern_focus" &&
+                        config.targetPatternTag === pat.patternTag;
+                      const issuePct = Math.round((pat.issueCount / Math.max(1, pat.total)) * 100);
+                      return (
+                        <button
+                          key={`${pat.op}-${pat.patternTag}`}
+                          type="button"
+                          className={`btn btn-sm${isActivePattern ? " btn-primary" : ""}`}
+                          aria-pressed={isActivePattern}
+                          onClick={() => onStartPatternFocus(pat.patternTag, pat.op)}
+                        >
+                          {formatPatternLabel(pat.patternTag)} · {issuePct}% ·{" "}
+                          {(pat.meanMs / 1000).toFixed(1)}s
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="preset-grid-cards">
+            {filteredTargetedDrills.map((drill) => {
+              const isPressed = config.targetedDrillId === drill.id;
+              return (
+                <button
+                  key={drill.id}
+                  type="button"
+                  className="subgrid-card"
+                  aria-pressed={isPressed}
+                  onClick={() => applyTargetedDrill(drill.id)}
+                >
+                    <span className="preset-name">{drill.name}</span>
+                    <span className="preset-desc">
+                      {drill.subtitle}
+                      <span className="target-example-chip mono">{drill.example}</span>
+                    </span>
+                    <span className="status-pill is-neutral">{drill.badge}</span>
                   </button>
                 );
-              },
-            )}
+              })}
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginBlockStart: "1rem",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.75rem",
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setRangeModalOpen(true)}
+            >
+              <Sliders size={14} aria-hidden="true" /> Customize Operand Ranges
+              &amp; Timer
+            </button>
+
+            <span className="hint">
+              Pace Target:{" "}
+              <strong className="mono">
+                {(config.targetMs / 1000).toFixed(1)}s
+              </strong>{" "}
+              · Format:{" "}
+              <strong>
+                {config.format === "timed"
+                  ? `${config.durationSec}s Timed`
+                  : config.format === "fixed"
+                    ? `${config.questionCount} Questions`
+                    : "Endless Flow"}
+              </strong>
+            </span>
           </div>
         </div>
 
         <div
-          style={{
-            marginBlockStart: "1rem",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "0.75rem",
-          }}
+          role="tabpanel"
+          aria-labelledby={`${setupUid}-tab-ot_exams`}
+          hidden={setupTab !== "ot_exams"}
         >
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setRangeModalOpen(true)}
-          >
-            <Sliders size={14} aria-hidden="true" /> Customize Operand Ranges
-            &amp; Timer
-          </button>
+          <div className="stack-lg" style={{ gap: "0.95rem" }}>
+            <div className="panel-subtle" style={{ display: "grid", gap: "0.65rem" }}>
+              <div className="badge-row">
+                <strong style={{ fontSize: "0.875rem", marginInlineEnd: "0.35rem" }}>
+                  Exam Format:
+                </strong>
+                {(
+                  [
+                    { id: "mcq", label: "Multiple Choice (4 Adversarial Traps)" },
+                    { id: "numeric", label: "Numeric Entry" },
+                  ] as Array<{ id: ResponseFormat; label: string }>
+                ).map((fmt) => (
+                  <div key={fmt.id} className="choice-chip">
+                    <input
+                      type="radio"
+                      id={`ot-fmt-${fmt.id}`}
+                      name="ot-response-format"
+                      checked={otResponseFormat === fmt.id}
+                      onChange={() => {
+                        setOtResponseFormat(fmt.id);
+                        if (config.examRule) {
+                          onChangeConfig((c) => ({ ...c, responseFormat: fmt.id }));
+                        }
+                      }}
+                    />
+                    <label htmlFor={`ot-fmt-${fmt.id}`}>{fmt.label}</label>
+                  </div>
+                ))}
+              </div>
+              <label
+                htmlFor="ot-strict-mode"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  fontSize: "0.875rem",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  id="ot-strict-mode"
+                  type="checkbox"
+                  checked={otStrictMode}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setOtStrictMode(checked);
+                    if (config.examRule) {
+                      onChangeConfig((c) => ({
+                        ...c,
+                        examRule: c.examRule
+                          ? { ...c.examRule, strictHideAnswer: checked }
+                          : null,
+                      }));
+                    }
+                  }}
+                />
+                Strict OT Mode (hide right/wrong feedback &amp; answers until Session Debrief)
+              </label>
+            </div>
 
-          <span className="hint">
-            Pace Target:{" "}
-            <strong className="mono">
-              {(config.targetMs / 1000).toFixed(1)}s
-            </strong>{" "}
-            · Format:{" "}
-            <strong>
-              {config.format === "timed"
-                ? `${config.durationSec}s Timed`
-                : config.format === "fixed"
-                  ? `${config.questionCount} Questions`
-                  : "Endless Flow"}
-            </strong>
-          </span>
+            <div className="preset-grid-cards">
+              {OT_EXAM_PRESETS.map((exam) => {
+                const isPressed = config.targetedDrillId === exam.id;
+                return (
+                  <button
+                    key={exam.id}
+                    type="button"
+                    className="subgrid-card"
+                    aria-pressed={isPressed}
+                    onClick={() => applyOtExam(exam.id)}
+                  >
+                    <span className="preset-name">{exam.name}</span>
+                    <span className="preset-desc">{exam.subtitle}</span>
+                    <span className="status-pill is-neutral">{exam.badge}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby={`${setupUid}-tab-quant_tracks`}
+          hidden={setupTab !== "quant_tracks"}
+        >
+          <div className="preset-grid-cards">
+            {QUANT_TRACKS.map((track) => {
+              const isPressed = config.targetedDrillId === track.id;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  className="subgrid-card"
+                  aria-pressed={isPressed}
+                  onClick={() => applyQuantTrack(track.id)}
+                >
+                  <span className="preset-name">{track.name}</span>
+                  <span className="preset-desc">
+                    {track.subtitle}
+                    <span className="target-example-chip mono">{track.example}</span>
+                  </span>
+                  <span className="status-pill is-neutral">{track.badge}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby={`${setupUid}-tab-spaced`}
+          hidden={setupTab !== "spaced"}
+        >
+          <div className="stack-lg" style={{ gap: "0.95rem" }}>
+            <div className="sr-box-grid">
+              <div className="hud-metric">
+                <span className="hud-label">Due Now</span>
+                <span className="hud-value tabular">{srSummary.dueCount}</span>
+              </div>
+              <div className="hud-metric">
+                <span className="hud-label">Learning (Box 1–2)</span>
+                <span className="hud-value tabular">{srSummary.learningCount}</span>
+              </div>
+              <div className="hud-metric">
+                <span className="hud-label">Mastered (Box 4–5)</span>
+                <span className="hud-value tabular">{srSummary.masteredCount}</span>
+              </div>
+            </div>
+
+            {spacedCards.length === 0 ? (
+              <div className="panel-subtle">
+                <p className="hint">
+                  Your SM-2 Spaced Repetition deck populates automatically whenever
+                  you miss or slow-solve a problem. Complete a drill or OT exam
+                  first to queue weak cards here.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="badge-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const srCfg = buildSpacedReviewConfig(spacedCards, config);
+                      onChangeConfig(srCfg);
+                      startSessionWithConfig(srCfg);
+                    }}
+                  >
+                    <Play size={15} aria-hidden="true" /> Start Spaced Review Drill (
+                    {Math.min(20, Math.max(1, srSummary.dueCount || spacedCards.length))} Q)
+                  </button>
+                </div>
+
+                <div className="attempt-tape">
+                  {(srSummary.dueCards.length > 0 ? srSummary.dueCards : spacedCards)
+                    .slice(0, 6)
+                    .map((card) => (
+                      <div key={card.key} className="tape-row">
+                        <span className="mono">
+                          {card.promptText} = <strong>{card.expectedDisplay}</strong>
+                        </span>
+                        <span className="badge-row">
+                          <span className="status-pill is-neutral">
+                            {formatPatternLabel(card.patternTag)}
+                          </span>
+                          <span
+                            className={`status-pill ${
+                              card.box <= 2 ? "is-warn" : "is-ok"
+                            }`}
+                          >
+                            Box {card.box} · {card.lapses} lapses
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </section>
 
@@ -1681,7 +3230,15 @@ export function TrainArena({
         open={rangeModalOpen}
         onClose={() => setRangeModalOpen(false)}
         config={config}
-        onApply={(next) => onChangeConfig(next)}
+        onApply={(next) =>
+          onChangeConfig({
+            ...next,
+            targetedDrillId: null,
+            targetedDrillLabel: null,
+            targetPatternTag: null,
+            seededProblems: undefined,
+          })
+        }
       />
     </div>
   );

@@ -1,12 +1,19 @@
 "use client";
 
-import { Eye, Headphones, TrendingUp } from "lucide-react";
+import { Eye, Headphones, Play, TrendingUp } from "lucide-react";
 import {
   ERROR_CATEGORY_LABEL,
+  formatPatternLabel,
+  formatPresetLabel,
   OP_LABEL,
   OP_SYMBOL,
+  type Operation,
   type OverviewStats,
 } from "@/lib/math";
+import {
+  computeFatigueSummary,
+  evaluateIndustryBenchmark,
+} from "@/lib/quantDrills";
 import {
   GAME_IDS,
   GAME_META,
@@ -18,12 +25,14 @@ interface AnalyticsWorkbenchProps {
   overview: OverviewStats | null;
   gameStats: GameStatsSummary | null;
   onInspectSession: (sessionId: string) => void;
+  onDrillPattern?: (patternTag: string, op: Operation) => void;
 }
 
 export function AnalyticsWorkbench({
   overview,
   gameStats,
   onInspectSession,
+  onDrillPattern,
 }: AnalyticsWorkbenchProps) {
   if (!overview) {
     return (
@@ -56,6 +65,28 @@ export function AnalyticsWorkbench({
 
   const visualStat = overview.modeStats.find((m) => m.bucket === "visual");
   const voiceStat = overview.modeStats.find((m) => m.bucket === "voice");
+
+  const zetamacBest = overview.recentSessions
+    .filter((s) => s.preset === "zetamac_120")
+    .sort((a, b) => b.ppm - a.ppm)[0];
+  const otBest = overview.recentSessions
+    .filter((s) => s.netScore !== undefined && s.netScore !== null)
+    .sort((a, b) => (b.netScore ?? 0) - (a.netScore ?? 0))[0];
+  const latestFatigueSession = overview.recentSessions.find(
+    (s) => s.minuteSplits && s.minuteSplits.length >= 2,
+  );
+  const latestFatigue = latestFatigueSession?.minuteSplits
+    ? computeFatigueSummary(latestFatigueSession.minuteSplits)
+    : null;
+  const zetamacBench = zetamacBest
+    ? evaluateIndustryBenchmark({
+        preset: "zetamac_120",
+        correctCount: zetamacBest.correctCount,
+        totalAttempts: zetamacBest.totalAttempts,
+        ppm: zetamacBest.ppm,
+        elapsedMs: zetamacBest.elapsedMs,
+      })
+    : null;
 
   return (
     <div className="stack-lg">
@@ -92,7 +123,79 @@ export function AnalyticsWorkbench({
             {overview.unreviewedIssuesCount}
           </span>
         </div>
+        {(overview.spacedTotalCount ?? 0) > 0 && (
+          <div className="hud-metric">
+            <span className="hud-label">Spaced Review Due</span>
+            <span className="hud-value tabular">
+              {overview.dueReviewCount ?? 0} / {overview.spacedTotalCount}
+            </span>
+          </div>
+        )}
       </section>
+
+      {(zetamacBench || otBest || latestFatigue) && (
+        <section className="panel stack-lg" aria-labelledby="benchmarks-heading">
+          <div>
+            <h2 id="benchmarks-heading" className="section-title">
+              Industry Readiness &amp; Endurance
+            </h2>
+            <p className="section-sub">
+              Benchmarked against Zetamac 120s screen cutoffs, Optiver/Flow OT net-score bars, and multi-minute fatigue drift.
+            </p>
+          </div>
+          <div className="auto-card-grid">
+            {zetamacBench && (
+              <div className="benchmark-card">
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong>{zetamacBench.benchmarkName}</strong>
+                  <span className="status-pill is-ok">{zetamacBench.percentileLabel}</span>
+                </div>
+                <p className="hint">{zetamacBench.note}</p>
+                <progress
+                  className="benchmark-progress"
+                  value={zetamacBench.meterValue}
+                  max={zetamacBench.meterMax}
+                  aria-label="Zetamac 120s benchmark meter"
+                />
+              </div>
+            )}
+            {otBest && (
+              <div className="benchmark-card">
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong>Best OT Exam: {formatPresetLabel(otBest.preset)}</strong>
+                  <span className={`status-pill ${otBest.passed ? "is-ok" : "is-warn"}`}>
+                    Net {otBest.netScore} {otBest.passTarget ? `/ ${otBest.passTarget}` : ""}
+                  </span>
+                </div>
+                <p className="hint">
+                  Rule: {otBest.scoringRule ?? "+1 / −1"} · {otBest.correctCount}/{otBest.totalAttempts} correct
+                </p>
+                {otBest.passTarget && (
+                  <progress
+                    className="benchmark-progress"
+                    value={Math.max(0, otBest.netScore ?? 0)}
+                    max={otBest.passTarget}
+                    aria-label="Best OT exam net score progress"
+                  />
+                )}
+              </div>
+            )}
+            {latestFatigue && latestFatigueSession && (
+              <div className="benchmark-card">
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <strong>Multi-Minute Endurance</strong>
+                  <span className={`status-pill ${latestFatigue.decayPct > 12 ? "is-warn" : "is-ok"}`}>
+                    {latestFatigue.decayPct >= 0 ? `+${latestFatigue.decayPct}%` : `${latestFatigue.decayPct}%`} drift
+                  </span>
+                </div>
+                <p className="hint">
+                  {formatPresetLabel(latestFatigueSession.preset)}: {latestFatigue.label}
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <div className="auto-card-grid">
         <section className="panel" aria-labelledby="op-breakdown-heading">
@@ -230,6 +333,61 @@ export function AnalyticsWorkbench({
           </div>
         </section>
       </div>
+
+      {overview.weakPatterns.length > 0 && (
+        <section className="panel" aria-labelledby="pattern-hotspots-heading">
+          <div className="section-header">
+            <div>
+              <h2 id="pattern-hotspots-heading" className="section-title">
+                Weakest Pattern Hotspots
+              </h2>
+              <p className="section-sub">
+                Launch a targeted 15-question drill focused directly on your
+                slowest or most error-prone problem structures.
+              </p>
+            </div>
+          </div>
+          <div className="auto-card-grid">
+            {overview.weakPatterns.map((pat) => {
+              const issuePct = Math.round(
+                (pat.issueCount / Math.max(1, pat.total)) * 100,
+              );
+              return (
+                <div
+                  key={`${pat.op}-${pat.patternTag}`}
+                  className="panel-subtle"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: "0.9375rem" }}>
+                      {formatPatternLabel(pat.patternTag)}
+                    </strong>
+                    <div className="hint mono">
+                      {OP_LABEL[pat.op]} · {pat.total} Q · {issuePct}% flagged ·{" "}
+                      {(pat.meanMs / 1000).toFixed(2)}s avg
+                    </div>
+                  </div>
+                  {onDrillPattern && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onDrillPattern(pat.patternTag, pat.op)}
+                    >
+                      <Play size={13} aria-hidden="true" /> Drill Pattern
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <section className="panel" aria-labelledby="trend-heading">
         <div className="section-header">
@@ -374,12 +532,20 @@ export function AnalyticsWorkbench({
                       })}
                     </td>
                     <td>
-                      <strong>{s.preset.replace("_", " ")}</strong>
+                      <strong>{formatPresetLabel(s.preset)}</strong>
                       <div className="hint">{s.mode.replace("_", " ")}</div>
                     </td>
                     <td className="mono">
                       {s.correctCount}/{s.totalAttempts} ({s.wrongCount} err ·{" "}
                       {s.slowCorrectCount} slow)
+                      {s.netScore !== undefined && s.netScore !== null && (
+                        <span
+                          className={`status-pill ${s.passed ? "is-ok" : "is-warn"}`}
+                          style={{ marginInlineStart: "0.4rem" }}
+                        >
+                          Net {s.netScore > 0 ? `+${s.netScore}` : s.netScore}
+                        </span>
+                      )}
                     </td>
                     <td className="mono">{s.ppm} Q/min</td>
                     <td className="mono">

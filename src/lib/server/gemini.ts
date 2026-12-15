@@ -105,13 +105,44 @@ export function buildBuiltinCoachReply(
   const inlineExpr = parseInlineExpression(question);
 
   if (focusAttempt) {
+    let targetedDrillId: RecommendedDrill["targetedDrillId"];
+    let label = `Drill ${OP_LABEL[focusAttempt.op]} Speed`;
+    if (focusAttempt.errorCategory === "sign_error") {
+      targetedDrillId = "sign_flip";
+      label = "Launch Sign-Flip Drill";
+    } else if (
+      focusAttempt.errorCategory === "off_by_10_power" &&
+      (focusAttempt.op === "add" || focusAttempt.op === "sub")
+    ) {
+      targetedDrillId = "carry_borrow";
+      label = "Launch Carry & Borrow Drill";
+    } else if (focusAttempt.op === "mul") {
+      targetedDrillId =
+        focusAttempt.patternTag === "mul_by_11" ||
+        focusAttempt.patternTag === "mul_by_25"
+          ? "shortcut_anchors"
+          : focusAttempt.patternTag === "square_2d" ||
+              focusAttempt.patternTag === "diff_of_squares"
+            ? "squares_diff"
+            : "mul_2x2";
+      label =
+        targetedDrillId === "shortcut_anchors"
+          ? "Drill ×11 & Anchor Shortcuts"
+          : targetedDrillId === "squares_diff"
+            ? "Drill Squares & m²−d²"
+            : "Drill 2×2 Multiplication";
+    } else if (focusAttempt.op === "div") {
+      targetedDrillId = "exact_div_sprint";
+      label = "Launch Exact Division Sprint";
+    }
     return {
       provider: "builtin",
       modelUsed: "deterministic-quant-engine",
       content: diagnoseMistakeNarrative(focusAttempt),
       recommendedDrill: {
-        label: `Drill ${OP_LABEL[focusAttempt.op]} Speed`,
-        preset: "custom",
+        label,
+        preset: targetedDrillId ? "targeted" : "custom",
+        targetedDrillId,
         operations: [focusAttempt.op],
         mode: focusAttempt.mode,
         targetMs: weakness.recommendedConfig.targetMs,

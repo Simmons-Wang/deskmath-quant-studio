@@ -38,17 +38,41 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const validAttempts = body.attempts.filter(
-    (a) =>
-      a &&
-      isValidOp(a.op) &&
-      Number.isInteger(a.a) &&
-      Number.isInteger(a.b) &&
-      Number.isFinite(a.reactionMs),
-  );
+  const validAttempts = body.attempts
+    .filter(
+      (a) =>
+        a &&
+        isValidOp(a.op) &&
+        Number.isFinite(a.a) &&
+        Number.isFinite(a.b) &&
+        Number.isFinite(a.reactionMs),
+    )
+    .map((a) => ({
+      ...a,
+      firstKeystrokeMs:
+        a.firstKeystrokeMs !== undefined &&
+        a.firstKeystrokeMs !== null &&
+        Number.isFinite(a.firstKeystrokeMs) &&
+        a.firstKeystrokeMs >= 0
+          ? Math.round(a.firstKeystrokeMs)
+          : null,
+      backspaceCount:
+        a.backspaceCount !== undefined &&
+        Number.isFinite(a.backspaceCount) &&
+        a.backspaceCount >= 0
+          ? Math.round(a.backspaceCount)
+          : undefined,
+      elapsedAtSec:
+        a.elapsedAtSec !== undefined &&
+        a.elapsedAtSec !== null &&
+        Number.isFinite(a.elapsedAtSec) &&
+        a.elapsedAtSec >= 0
+          ? Number(a.elapsedAtSec)
+          : null,
+    }));
   if (validAttempts.length === 0) {
     return NextResponse.json(
-      { error: "No valid integer attempts provided." },
+      { error: "No valid attempts provided." },
       { status: 400 },
     );
   }
@@ -68,6 +92,18 @@ export async function POST(request: NextRequest) {
     allowNegative: Boolean(body.allowNegative),
     elapsedMs: Number.isFinite(body.elapsedMs) ? Number(body.elapsedMs) : 1000,
     attempts: validAttempts,
+    netScore:
+      body.netScore !== undefined && body.netScore !== null && Number.isFinite(body.netScore)
+        ? Number(body.netScore)
+        : null,
+    scoringRule: body.scoringRule ?? null,
+    passTarget:
+      body.passTarget !== undefined && body.passTarget !== null && Number.isFinite(body.passTarget)
+        ? Number(body.passTarget)
+        : null,
+    passed: typeof body.passed === "boolean" ? body.passed : null,
+    responseFormat: body.responseFormat === "mcq" ? "mcq" : "numeric",
+    minuteSplits: Array.isArray(body.minuteSplits) ? body.minuteSplits : undefined,
   };
 
   const result = await getStore().saveSessionWithAttempts(payload);
