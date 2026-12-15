@@ -1,0 +1,40 @@
+{
+  "protect-sensitive-and-deploys": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/guard-tools.mjs",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/guard-tools.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "eslint-on-edit": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/lint-edited.mjs",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
