@@ -11,6 +11,7 @@ import {
   LogOut,
   MessageSquare,
   Settings,
+  WifiOff,
   Zap,
 } from "lucide-react";
 import {
@@ -37,7 +38,21 @@ import {
   getOtExamMeta,
   getQuantTrackMeta,
 } from "@/lib/quantDrills";
-import { api, setAuthTokenGetter } from "@/lib/client/api";
+import {
+  api,
+  getOfflineSyncState,
+  handleUserSignedOutCleanup,
+  initializeOfflineLifecycle,
+  isBrowserOffline,
+  recordAuthenticatedUser,
+  setAuthTokenGetter,
+  setSwReady,
+  subscribeOfflineSyncState,
+  triggerOfflineSync,
+  type OfflineSyncState,
+} from "@/lib/client/api";
+import { registerOfflineServiceWorker } from "@/lib/client/offlinePwa";
+import { offlineRepo } from "@/lib/client/offlineStore";
 import {
   getFirebaseClientAuth,
   onAuthStateChanged,
@@ -92,6 +107,10 @@ export function DeskMathStudio() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [offlineAuthBypass, setOfflineAuthBypass] = useState(false);
+  const [offlineState, setOfflineState] = useState<OfflineSyncState>(
+    getOfflineSyncState,
+  );
 
   const [canInstall, setCanInstall] = useState<boolean>(() =>
     typeof window !== "undefined" &&
@@ -221,17 +240,67 @@ export function DeskMathStudio() {
         speechRate: st.speechRate,
       }));
       setBackendError(null);
+      if (!isBrowserOffline()) {
+        // Pre-warm full sessions & attempts into IndexedDB for offline Mistakes & Analytics.
+        void api.getSessions(50).catch(() => {});
+        void api
+          .getAttempts({ issueFilter: "all", limit: 250 })
+          .catch(() => {});
+      }
     } catch (err) {
-      setBackendError(
-        err instanceof Error ? err.message : "Unable to load telemetry",
-      );
+      if (!isBrowserOffline()) {
+        setBackendError(
+          err instanceof Error ? err.message : "Unable to load telemetry",
+        );
+      }
     }
   }, []);
+
+  // Register offline Service Worker & connectivity sync lifecycle
+  useEffect(() => {
+    const unsubSync = subscribeOfflineSyncState(setOfflineState);
+    const stopSw = registerOfflineServiceWorker(setSwReady);
+    const stopLifecycle = initializeOfflineLifecycle(() => {
+      void refreshTelemetry();
+    });
+    return () => {
+      unsubSync();
+      stopSw();
+      stopLifecycle();
+    };
+  }, [refreshTelemetry]);
 
   // Bootstrap Auth Config + Telemetry
   useEffect(() => {
     let active = true;
     let unsubscribeAuth: (() => void) | null = null;
+
+    const attachFirebaseAuth = (cfg: PublicAuthConfig) => {
+      const auth = getFirebaseClientAuth(cfg);
+      if (!auth) {
+        setAuthError(
+          "AUTH_REQUIRED=true is enabled, but Firebase client variables are missing.",
+        );
+        setAuthLoading(false);
+        return;
+      }
+
+      unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+        if (!active) return;
+        setAuthUser(user);
+        if (user) {
+          setOfflineAuthBypass(false);
+          setAuthTokenGetter(() => user.getIdToken());
+          void recordAuthenticatedUser(user.email ?? user.uid);
+          setAuthLoading(false);
+          await refreshTelemetry();
+          void triggerOfflineSync();
+        } else {
+          setAuthTokenGetter(null);
+          setAuthLoading(false);
+        }
+      });
+    };
 
     (async () => {
       try {
@@ -245,33 +314,28 @@ export function DeskMathStudio() {
           return;
         }
 
-        const auth = getFirebaseClientAuth(cfg);
-        if (!auth) {
-          setAuthError(
-            "AUTH_REQUIRED=true is enabled, but Firebase client variables are missing.",
-          );
+        if (isBrowserOffline()) {
+          const cachedEmail = await offlineRepo.getLastAuthenticatedEmail();
+          if (!active) return;
+          if (cachedEmail) {
+            setOfflineAuthBypass(true);
+            setAuthLoading(false);
+            await refreshTelemetry();
+            return;
+          }
           setAuthLoading(false);
           return;
         }
 
-        unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-          if (!active) return;
-          setAuthUser(user);
-          if (user) {
-            setAuthTokenGetter(() => user.getIdToken());
-            setAuthLoading(false);
-            await refreshTelemetry();
-          } else {
-            setAuthTokenGetter(null);
-            setAuthLoading(false);
-          }
-        });
+        attachFirebaseAuth(cfg);
       } catch (err) {
         if (!active) return;
         setAuthLoading(false);
-        setBackendError(
-          err instanceof Error ? err.message : "Failed to initialize app",
-        );
+        if (!isBrowserOffline()) {
+          setBackendError(
+            err instanceof Error ? err.message : "Failed to initialize app",
+          );
+        }
       }
     })();
 
@@ -280,6 +344,26 @@ export function DeskMathStudio() {
       unsubscribeAuth?.();
     };
   }, [refreshTelemetry]);
+
+  // Once connectivity returns after an offline auth bypass, attach Firebase Auth to refresh tokens & sync.
+  useEffect(() => {
+    if (!offlineAuthBypass || offlineState.isOffline || !authConfig?.authRequired || authUser) {
+      return;
+    }
+    const auth = getFirebaseClientAuth(authConfig);
+    if (!auth) return;
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      if (user) {
+        setOfflineAuthBypass(false);
+        setAuthTokenGetter(() => user.getIdToken());
+        void recordAuthenticatedUser(user.email ?? user.uid);
+        await refreshTelemetry();
+        void triggerOfflineSync();
+      }
+    });
+    return () => unsub();
+  }, [authConfig, authUser, offlineAuthBypass, offlineState.isOffline, refreshTelemetry]);
 
   useEffect(() => {
     const onBeforeInstall = (event: Event) => {
@@ -417,7 +501,7 @@ export function DeskMathStudio() {
 
   const unreviewedCount = overview?.unreviewedIssuesCount ?? 0;
 
-  if (authConfig?.authRequired && !authLoading && !authUser) {
+  if (authConfig?.authRequired && !authLoading && !authUser && !offlineAuthBypass) {
     return (
       <div
         className="app-frame"
@@ -437,8 +521,9 @@ export function DeskMathStudio() {
             </div>
           </div>
           <p className="section-sub">
-            Sign in with your authorized Google account to access your Firestore
-            speed history and Gemini Quant Coach.
+            {offlineState.isOffline
+              ? "You are offline. Connect to the internet once to sign in and unlock offline training on this device."
+              : "Sign in with your authorized Google account to access your Firestore speed history and Gemini Quant Coach."}
           </p>
           {authError && (
             <div className="feedback-banner feedback-err">
@@ -449,6 +534,7 @@ export function DeskMathStudio() {
           <button
             type="button"
             className="btn btn-primary"
+            disabled={offlineState.isOffline}
             onClick={async () => {
               setAuthError(null);
               try {
@@ -500,6 +586,27 @@ export function DeskMathStudio() {
           </div>
 
           <div className="toolbar">
+            {offlineState.isOffline ? (
+              <span className="status-pill is-warn" role="status">
+                <WifiOff size={13} aria-hidden="true" /> Offline
+                {offlineState.pendingCount > 0
+                  ? ` · ${offlineState.pendingCount}`
+                  : ""}
+              </span>
+            ) : offlineState.syncing ? (
+              <span className="status-pill is-neutral" role="status">
+                Syncing…
+              </span>
+            ) : offlineState.pendingCount > 0 ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void triggerOfflineSync()}
+              >
+                Sync ({offlineState.pendingCount})
+              </button>
+            ) : null}
+
             <button
               type="button"
               className="btn btn-sm"
@@ -510,11 +617,13 @@ export function DeskMathStudio() {
               <Download size={15} aria-hidden="true" /> Install App
             </button>
 
-            {authConfig?.authRequired && authUser && (
+            {authConfig?.authRequired && (authUser || offlineAuthBypass) && (
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={async () => {
+                  await handleUserSignedOutCleanup();
+                  setOfflineAuthBypass(false);
                   const auth = getFirebaseClientAuth(authConfig);
                   if (auth) await signOut(auth);
                 }}
@@ -596,7 +705,7 @@ export function DeskMathStudio() {
       </nav>
 
       <main id="main-content" className="app-main" tabIndex={-1}>
-        {backendError && (
+        {backendError && !offlineState.isOffline && (
           <div
             className="feedback-banner feedback-err"
             style={{ marginBlockEnd: "1rem", inlineSize: "100%" }}
@@ -744,6 +853,8 @@ export function DeskMathStudio() {
           void refreshTelemetry();
           announce("Training data reset.");
         }}
+        offlineState={offlineState}
+        onSyncNow={() => void triggerOfflineSync()}
       />
     </div>
   );

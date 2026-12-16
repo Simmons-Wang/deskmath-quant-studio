@@ -28,6 +28,11 @@ import {
 } from "../src/lib/quantDrills";
 import { askQuantCoach } from "../src/lib/server/gemini";
 import { LocalJsonStore } from "../src/lib/server/store";
+import {
+  MemoryKvBackend,
+  OfflineRepository,
+  type SyncTransport,
+} from "../src/lib/client/offlineStore";
 
 async function run() {
   console.log("==> 1. Testing integer problem generator invariants...");
@@ -445,6 +450,146 @@ async function run() {
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+
+  console.log("==> 6. Testing OfflineRepository & FIFO sync queue...");
+  const repo = new OfflineRepository(new MemoryKvBackend());
+  const offlineSessionRes = await repo.recordSessionOffline({
+    mode: "visual",
+    preset: "custom",
+    format: "fixed",
+    submissionMode: "enter",
+    questionLimit: 2,
+    targetMs: 3500,
+    operations: ["mul", "add"],
+    allowNegative: false,
+    elapsedMs: 9000,
+    attempts: [
+      {
+        seq: 1,
+        op: "mul",
+        a: 56,
+        b: 23,
+        userAnswer: 1280,
+        status: "wrong",
+        mode: "visual",
+        reactionMs: 4100,
+      },
+      {
+        seq: 2,
+        op: "add",
+        a: 154,
+        b: 353,
+        userAnswer: 507,
+        status: "correct",
+        mode: "visual",
+        reactionMs: 2200,
+      },
+    ],
+  });
+  assert.equal(offlineSessionRes.session.totalAttempts, 2);
+  assert.equal(offlineSessionRes.session.wrongCount, 1);
+  assert.equal(await repo.getPendingCount(), 1);
+
+  const offlineOv = await repo.readOverview();
+  assert.equal(offlineOv.totalSessions, 1);
+  assert.equal(offlineOv.totalAttempts, 2);
+  assert.equal(offlineOv.unreviewedIssuesCount, 1);
+
+  const offlineDeck = await repo.readSpacedDeck();
+  assert.equal(offlineDeck.summary.total, 1);
+
+  const localWrongId = offlineSessionRes.attempts[0].id;
+  const updatedAttempt = await repo.recordAttemptUpdateOffline(localWrongId, {
+    reviewed: true,
+    note: "56*20 + 56*3 = 1120 + 168",
+  });
+  assert.equal(updatedAttempt.attempt.reviewed, true);
+  assert.equal(await repo.getPendingCount(), 2);
+
+  const offlineGame = await repo.recordGameSessionOffline({
+    gameId: "etf_arbitrage",
+    mode: "standard",
+    difficulty: "Easy",
+    rounds: 4,
+    netPnl: 150,
+    unit: "usd",
+    place: 1,
+  });
+  assert.equal(offlineGame.summary.totalSessions, 1);
+  assert.equal(await repo.getPendingCount(), 3);
+
+  const offlineSettings = await repo.recordSettingsOffline({
+    targetMs: 2800,
+    soundEnabled: false,
+  });
+  assert.equal(offlineSettings.targetMs, 2800);
+  assert.equal(offlineSettings.soundEnabled, false);
+  await assert.rejects(
+    () => repo.recordSettingsOffline({ geminiApiKey: "secret" }),
+    /Connect to the internet/,
+  );
+
+  const coachExchange = await repo.recordCoachExchangeOffline(
+    "How do I calculate 56*23 faster?",
+  );
+  assert.ok(coachExchange.assistantMessage.content.includes("1288"));
+  assert.ok(coachExchange.assistantMessage.modelUsed?.includes("offline"));
+  assert.equal((await repo.readCoachMessages()).length, 2);
+
+  // Verify FIFO flush remaps localAttemptIds -> server IDs and pauses safely on auth error
+  const patchedIds: string[] = [];
+  let failAuth = true;
+  const mockTransport: SyncTransport = {
+    saveSession: async (payload) => {
+      return {
+        session: {
+          ...offlineSessionRes.session,
+          id: "server-session-1",
+          mode: payload.mode,
+        },
+        attempts: offlineSessionRes.attempts.map((a, idx) => ({
+          ...a,
+          id: `server-att-${idx + 1}`,
+          sessionId: "server-session-1",
+        })),
+      };
+    },
+    saveGameSession: async () => {
+      if (failAuth) {
+        const err = new Error("Unauthorized") as Error & { status: number };
+        err.status = 401;
+        throw err;
+      }
+      return {
+        session: { ...offlineGame.session, id: "server-game-1" },
+        summary: offlineGame.summary,
+      };
+    },
+    updateAttempt: async (id, patch) => {
+      patchedIds.push(id);
+      return {
+        attempt: {
+          ...offlineSessionRes.attempts[0],
+          id,
+          reviewed: Boolean(patch.reviewed),
+          note: patch.note ?? null,
+        },
+      };
+    },
+    updateSettings: async () => offlineSettings,
+  };
+
+  const firstFlush = await repo.flushQueue(mockTransport, () => false);
+  assert.equal(firstFlush.synced, 2); // saveSession + updateAttempt
+  assert.equal(firstFlush.pausedReason, "auth");
+  assert.deepEqual(patchedIds, ["server-att-1"]);
+  assert.equal(await repo.getPendingCount(), 2); // saveGameSession + updateSettings remain
+
+  failAuth = false;
+  const secondFlush = await repo.flushQueue(mockTransport, () => false);
+  assert.equal(secondFlush.synced, 2);
+  assert.equal(secondFlush.pausedReason, "none");
+  assert.equal(await repo.getPendingCount(), 0);
 
   console.log("ALL DOMAIN & STORAGE UNIT TESTS PASSED!");
 }

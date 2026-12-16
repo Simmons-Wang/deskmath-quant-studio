@@ -1,10 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, Download, Eye, EyeOff, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AlertCircle, Download, Eye, EyeOff, RefreshCw, Trash2 } from "lucide-react";
 import type { PublicSettings } from "@/lib/math";
-import { api } from "@/lib/client/api";
+import {
+  api,
+  exportOfflineBackupJson,
+  type OfflineSyncState,
+} from "@/lib/client/api";
 import { listEnglishVoices } from "@/lib/client/audioEngine";
+import { isIosSafariOrChrome, isStandalonePwa } from "@/lib/client/offlinePwa";
 import { attachValidationSync } from "@/lib/client/validation";
 import { NativeDialog } from "./NativeDialog";
 
@@ -19,6 +24,8 @@ interface SettingsModalProps {
   systemDark: boolean;
   onThemeChange: (pref: ThemePreference) => void;
   onDataReset: () => void;
+  offlineState: OfflineSyncState;
+  onSyncNow: () => void;
 }
 
 export function SettingsModal(props: SettingsModalProps) {
@@ -47,6 +54,8 @@ function SettingsFormBody({
   systemDark,
   onThemeChange,
   onDataReset,
+  offlineState,
+  onSyncNow,
   requestClose,
 }: SettingsModalProps & { requestClose: () => void }) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -74,6 +83,11 @@ function SettingsFormBody({
     message: string;
   } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const iosInstallHint = useSyncExternalStore(
+    () => () => undefined,
+    () => isIosSafariOrChrome() && !isStandalonePwa(),
+    () => false,
+  );
 
   useEffect(() => {
     const form = formRef.current;
@@ -419,6 +433,70 @@ function SettingsFormBody({
         )}
       </div>
 
+      {/* iPhone & Offline PWA Status */}
+      <div className="panel-subtle stack-lg" style={{ gap: "0.55rem" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.5rem",
+          }}
+        >
+          <strong style={{ fontSize: "0.9375rem" }}>iPhone &amp; Offline PWA</strong>
+          <div className="badge-row">
+            <span
+              className={`status-pill ${
+                offlineState.swReady ? "is-ok" : "is-neutral"
+              }`}
+            >
+              {offlineState.swReady ? "Offline Ready" : "Caching App Shell…"}
+            </span>
+            <span
+              className={`status-pill ${
+                offlineState.isOffline ? "is-warn" : "is-neutral"
+              }`}
+            >
+              {offlineState.isOffline ? "Offline Mode" : "Online"}
+            </span>
+            {offlineState.pendingCount > 0 && (
+              <span className="status-pill is-warn">
+                {offlineState.pendingCount} pending sync
+              </span>
+            )}
+          </div>
+        </div>
+
+        {iosInstallHint && (
+          <p className="hint">
+            On iPhone: tap <strong>Share</strong> →{" "}
+            <strong>Add to Home Screen</strong> to launch offline in Airplane
+            Mode.
+          </p>
+        )}
+
+        {!offlineState.isOffline && offlineState.pendingCount > 0 && (
+          <div className="badge-row">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={offlineState.syncing}
+              onClick={onSyncNow}
+            >
+              <RefreshCw size={14} aria-hidden="true" />{" "}
+              {offlineState.syncing ? "Syncing…" : "Sync Now"}
+            </button>
+          </div>
+        )}
+
+        {offlineState.lastSyncError && (
+          <div className="feedback-banner feedback-warn">
+            <span>{offlineState.lastSyncError}</span>
+          </div>
+        )}
+      </div>
+
       <div
         style={{
           display: "flex",
@@ -428,18 +506,47 @@ function SettingsFormBody({
           gap: "0.75rem",
         }}
       >
-        <a className="btn btn-sm" href="/api/export" download="deskmath-export.json">
-          <Download size={14} aria-hidden="true" /> Export JSON Backup
-        </a>
-
-        {!confirmReset ? (
+        {offlineState.isOffline ? (
           <button
             type="button"
-            className="btn btn-sm btn-danger"
-            onClick={() => setConfirmReset(true)}
+            className="btn btn-sm"
+            onClick={async () => {
+              const json = await exportOfflineBackupJson();
+              const blob = new Blob([json], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = "deskmath-offline-export.json";
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
           >
-            <Trash2 size={14} aria-hidden="true" /> Reset Training History
+            <Download size={14} aria-hidden="true" /> Export Offline JSON
           </button>
+        ) : (
+          <a className="btn btn-sm" href="/api/export" download="deskmath-export.json">
+            <Download size={14} aria-hidden="true" /> Export JSON Backup
+          </a>
+        )}
+
+        {!confirmReset ? (
+          <div className="badge-row">
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={offlineState.isOffline}
+              onClick={() => setConfirmReset(true)}
+            >
+              <Trash2 size={14} aria-hidden="true" /> Reset Training History
+            </button>
+            {offlineState.isOffline && (
+              <span className="hint">
+                Connect to the internet to reset server training history.
+              </span>
+            )}
+          </div>
         ) : (
           <div className="badge-row">
             <span id="reset-confirm-desc" className="hint">

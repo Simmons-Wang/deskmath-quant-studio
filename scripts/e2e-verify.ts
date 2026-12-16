@@ -139,6 +139,10 @@ async function main() {
     assert.equal(healthRes.status, 200);
     const authCfgRes = await fetch(`${BASE_URL}/api/auth/config`);
     assert.equal(authCfgRes.status, 200);
+    const swRes = await fetch(`${BASE_URL}/sw.js`);
+    assert.equal(swRes.status, 200);
+    assert.match(swRes.headers.get("content-type") ?? "", /javascript/i);
+    assert.match(swRes.headers.get("cache-control") ?? "", /no-cache/i);
 
     const browser = await chromium.launch({
       executablePath: resolveChromeExecutable(),
@@ -421,6 +425,105 @@ async function main() {
         path: path.join(SHOTS_DIR, "iphone_07_games_market_summary.png"),
         fullPage: true,
       });
+
+      // ---------------------------------------------------------------------
+      // 1b. iPhone Offline PWA Mode (Service Worker + IndexedDB + Sync)
+      // ---------------------------------------------------------------------
+      console.log("==> Verifying iPhone Offline PWA mode (reload offline, drill, coach, sync)...");
+      await iphonePage.locator("nav.app-nav").getByText("Train").tap();
+      await iphonePage.getByRole("button", { name: "Start Drill" }).waitFor();
+      await iphonePage.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+      });
+      const hasController = await iphonePage.evaluate(
+        () => navigator.serviceWorker.controller !== null,
+      );
+      if (!hasController) {
+        await iphonePage.reload({ waitUntil: "networkidle" });
+        await iphonePage.evaluate(async () => {
+          await navigator.serviceWorker.ready;
+        });
+      }
+      await iphonePage.waitForFunction(
+        () => navigator.serviceWorker.controller !== null,
+        undefined,
+        { timeout: 10_000 },
+      );
+
+      const ovBeforeRes = await fetch(`${BASE_URL}/api/overview`);
+      assert.equal(ovBeforeRes.status, 200);
+      const ovBefore = (await ovBeforeRes.json()) as { totalSessions: number };
+
+      // Switch iPhone context offline and hard-reload the PWA
+      await iphoneCtx.setOffline(true);
+      await iphonePage.reload({ waitUntil: "domcontentloaded" });
+      await iphonePage
+        .getByRole("heading", { name: "DeskMath Quant Studio" })
+        .waitFor({ timeout: 10_000 });
+      await iphonePage.locator(".app-header").getByText("Offline").waitFor();
+      assert.equal(await iphonePage.locator('main [role="alert"]').count(), 0);
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Offline Reload");
+
+      // Complete 1-attempt drill while completely offline
+      await iphonePage.getByRole("button", { name: "Start Drill" }).tap();
+      await iphonePage.locator(".equation-display").waitFor();
+      const offlineEq = await iphonePage.locator(".equation-display").innerText();
+      const offlineAns = evalDisplayEq(offlineEq);
+      const offlineKeypad = iphonePage.locator(".keypad-grid");
+      for (const ch of String(offlineAns)) {
+        await offlineKeypad.getByRole("button", { name: ch, exact: true }).tap();
+      }
+      await iphonePage.getByRole("button", { name: "Submit", exact: true }).tap();
+      await iphonePage.getByRole("button", { name: /End Drill/i }).tap();
+      await iphonePage
+        .getByRole("heading", { name: "Session Debrief" })
+        .waitFor();
+      await iphonePage.locator(".app-header").getByText(/Offline\s*·\s*1/).waitFor();
+
+      // Coach deterministic breakdown works offline
+      await iphonePage.locator("nav.app-nav").getByText("Coach").tap();
+      await iphonePage
+        .getByRole("button", { name: "How do I calculate 56*23 faster?" })
+        .tap();
+      await iphonePage.getByText(/1288/).waitFor({ timeout: 5_000 });
+
+      // Games & Analytics work offline with zero overflow
+      await iphonePage.locator("nav.app-nav").getByText("Games").tap();
+      await iphonePage
+        .getByRole("heading", { name: "Trading Games Suite" })
+        .waitFor();
+      await iphonePage.locator("nav.app-nav").getByText("Analytics").tap();
+      await iphonePage
+        .getByRole("heading", { name: "Speed & Accuracy by Operation" })
+        .waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Offline Analytics");
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_08_offline_mode.png"),
+        fullPage: true,
+      });
+
+      // Restore connectivity and verify automatic background sync to server
+      await iphoneCtx.setOffline(false);
+      await iphonePage.evaluate(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      await iphonePage.waitForFunction(
+        () => {
+          const header = document.querySelector(".app-header")?.textContent ?? "";
+          return !header.includes("Offline") && !header.includes("Sync");
+        },
+        undefined,
+        { timeout: 10_000 },
+      );
+
+      const ovAfterRes = await fetch(`${BASE_URL}/api/overview`);
+      assert.equal(ovAfterRes.status, 200);
+      const ovAfter = (await ovAfterRes.json()) as { totalSessions: number };
+      assert.equal(
+        ovAfter.totalSessions,
+        ovBefore.totalSessions + 1,
+        `Expected offline session to sync (before=${ovBefore.totalSessions}, after=${ovAfter.totalSessions})`,
+      );
 
       await iphoneCtx.close();
 
