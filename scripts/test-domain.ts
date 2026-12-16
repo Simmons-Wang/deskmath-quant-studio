@@ -32,6 +32,9 @@ import { LocalJsonStore } from "../src/lib/server/store";
 async function run() {
   console.log("==> 1. Testing integer problem generator invariants...");
   const config = createDefaultDrillConfig();
+  assert.equal(config.preset, "desk_pro");
+  assert.equal(config.format, "timed");
+  assert.equal(config.durationSec, 120);
   for (let i = 0; i < 250; i += 1) {
     const p = generateProblem(config);
     assert.ok(Number.isInteger(p.a));

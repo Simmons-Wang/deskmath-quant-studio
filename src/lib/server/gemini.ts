@@ -205,7 +205,7 @@ export function buildBuiltinCoachReply(
     const recentNote =
       recentIssues.length > 0
         ? `Your recent history shows **${recentIssues.length}** flagged attempts (top cause: **${ERROR_CATEGORY_LABEL[recentIssues[0].errorCategory]}**).`
-        : "Complete a 25-question Desk Pro calibration first to personalize operation weights.";
+        : "Complete a 120s Desk Pro calibration first to personalize operation weights.";
 
     return {
       provider: "builtin",
@@ -233,7 +233,7 @@ export function buildBuiltinCoachReply(
       modelUsed: "deterministic-quant-engine",
       content: [
         "**No Sessions Logged Yet — Ready to Benchmark**",
-        "Run a **Desk Pro (25 Q)** or **Zetamac 120s Sprint** first (Visual or Voice). Once complete:",
+        "Run a **Desk Pro (120s)** or **Zetamac 120s Sprint** first (Visual or Voice). Once complete:",
         "- Every mistake, skip, timeout, and slow solve is categorized with an algorithmic shortcut.",
         "- Ask about any expression (e.g. *\"How do I calculate 56×23 faster?\"*) or connect **Google Gemini** in Settings for deep personalized coaching.",
       ].join("\n"),

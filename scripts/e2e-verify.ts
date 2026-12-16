@@ -174,6 +174,7 @@ async function main() {
       await iphonePage
         .getByRole("heading", { name: "DeskMath Quant Studio" })
         .waitFor();
+      await iphonePage.getByText("120s Timed").waitFor();
       await assertNoHorizontalOverflow(iphonePage, "iPhone Train Setup");
 
       // Verify bottom fixed 5-column nav bar & aria-current="page"
@@ -217,6 +218,10 @@ async function main() {
       assert.equal(
         await iphonePage.locator(".drill-status-line").isVisible(),
         true,
+      );
+      assert.match(
+        await iphonePage.locator(".drill-status-line").innerText(),
+        /Left\s+\d+s/,
       );
       assert.equal(await iphonePage.locator(".hud-metric").count(), 0);
 
@@ -456,26 +461,27 @@ async function main() {
         .getByRole("heading", { name: "Customize Operand Ranges & Timer" })
         .waitFor();
 
-      // Initially error message must be hidden before interaction
-      const qCountErrVisibleBefore = await pcPage
-        .locator("#rng-qcount-err")
+      // Initially duration defaults to 120s and error message must be hidden before interaction
+      assert.equal(await pcPage.locator("#rng-dur").inputValue(), "120");
+      const durErrVisibleBefore = await pcPage
+        .locator("#rng-dur-err")
         .isVisible();
-      assert.equal(qCountErrVisibleBefore, false);
+      assert.equal(durErrVisibleBefore, false);
 
-      // Enter out-of-range value "2" (< 5) and blur -> :user-invalid reveals error
-      await pcPage.locator("#rng-qcount").fill("2");
+      // Enter out-of-range value "5" (< 15) and blur -> :user-invalid reveals error
+      await pcPage.locator("#rng-dur").fill("5");
       await pcPage.locator("#add-min-a").focus();
-      const qCountErrVisibleAfter = await pcPage
-        .locator("#rng-qcount-err")
+      const durErrVisibleAfter = await pcPage
+        .locator("#rng-dur-err")
         .isVisible();
-      assert.equal(qCountErrVisibleAfter, true);
+      assert.equal(durErrVisibleAfter, true);
       await pcPage.screenshot({
         path: path.join(SHOTS_DIR, "pc_01_dialog_validation.png"),
       });
 
       // Fix value -> error clears immediately
-      await pcPage.locator("#rng-qcount").fill("25");
-      assert.equal(await pcPage.locator("#rng-qcount-err").isVisible(), false);
+      await pcPage.locator("#rng-dur").fill("120");
+      assert.equal(await pcPage.locator("#rng-dur-err").isVisible(), false);
 
       // Dismiss dialog with Escape key
       await pcPage.keyboard.press("Escape");
