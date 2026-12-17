@@ -321,11 +321,52 @@ async function main() {
       await iphonePage
         .getByRole("heading", { name: "Mistake & Slow-Solve Review" })
         .waitFor();
+      const firstMobileRowBtn = iphonePage
+        .locator(".responsive-mistakes-table .table-row-btn")
+        .first();
+      await firstMobileRowBtn.waitFor();
+      assert.equal(
+        await iphonePage
+          .locator(".mistakes-desktop-sidebar")
+          .evaluate((el) => getComputedStyle(el).display),
+        "none",
+      );
+      assert.equal(
+        await iphonePage.locator("dialog.sheet-dialog[open]").count(),
+        0,
+      );
       await assertNoHorizontalOverflow(iphonePage, "iPhone Mistakes");
       await iphonePage.screenshot({
         path: path.join(SHOTS_DIR, "iphone_03_mistakes.png"),
         fullPage: true,
       });
+
+      // Tap mistake card -> opens bottom-sheet pop-out inspector
+      await firstMobileRowBtn.tap();
+      const mobileSheet = iphonePage.locator("dialog.sheet-dialog[open]");
+      await mobileSheet.waitFor({ state: "visible" });
+      await mobileSheet
+        .getByRole("heading", { name: "Mental Trick Inspector" })
+        .waitFor();
+      await mobileSheet
+        .getByRole("button", { name: /Mark Reviewed|Reviewed/ })
+        .waitFor();
+      await assertNoHorizontalOverflow(
+        iphonePage,
+        "iPhone Mistakes Inspector Sheet",
+      );
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_03b_mistakes_sheet.png"),
+        fullPage: false,
+      });
+      await mobileSheet
+        .getByRole("button", { name: "Close Mental Trick Inspector" })
+        .tap();
+      await mobileSheet.waitFor({ state: "hidden" });
+      assert.equal(
+        await iphonePage.locator("dialog.sheet-dialog[open]").count(),
+        0,
+      );
 
       // Navigate to Coach via bottom tab bar
       await iphonePage.locator("nav.app-nav").getByText("Coach").tap();
@@ -485,7 +526,7 @@ async function main() {
       await iphonePage
         .getByRole("button", { name: "How do I calculate 56*23 faster?" })
         .tap();
-      await iphonePage.getByText(/1288/).waitFor({ timeout: 5_000 });
+      await iphonePage.getByText(/1288/).first().waitFor({ timeout: 5_000 });
 
       // Games & Analytics work offline with zero overflow
       await iphonePage.locator("nav.app-nav").getByText("Games").tap();
@@ -690,6 +731,20 @@ async function main() {
       await pcPage
         .getByRole("heading", { name: "Mistake & Slow-Solve Review" })
         .waitFor();
+      assert.equal(
+        await pcPage.locator(".mistakes-desktop-sidebar").isVisible(),
+        true,
+      );
+      const pcRowBtns = pcPage.locator(
+        ".responsive-mistakes-table .table-row-btn",
+      );
+      if ((await pcRowBtns.count()) > 0) {
+        await pcRowBtns.first().click();
+      }
+      assert.equal(
+        await pcPage.locator("dialog.sheet-dialog[open]").count(),
+        0,
+      );
       await pcPage.getByRole("button", { name: "Speed", exact: true }).click();
       await assertNoHorizontalOverflow(pcPage, "PC Mistakes Workbench");
       await pcPage.screenshot({
