@@ -370,6 +370,71 @@ async function run() {
     assert.match(coachReply.content, /1288/);
     assert.ok(coachReply.recommendedDrill);
 
+    console.log("==> 4b. Testing Probability & EV persistence, overview topic stats & coach...");
+    const probSaved = await store.saveSessionWithAttempts({
+      mode: "visual",
+      preset: "targeted_prob_quick_mix",
+      format: "fixed",
+      submissionMode: "enter",
+      questionLimit: 2,
+      targetMs: 8000,
+      operations: ["add", "sub", "mul", "div"],
+      allowNegative: true,
+      elapsedMs: 9500,
+      attempts: [
+        {
+          seq: 1,
+          op: "div",
+          a: 1,
+          b: 3,
+          userAnswer: 0.666667,
+          rawInput: "2/3",
+          status: "wrong",
+          mode: "visual",
+          reactionMs: 3200,
+          promptText: "P(both are Heads) = ?",
+          expectedDisplay: "1/3",
+          correctAnswerOverride: 1 / 3,
+          answerKind: "probability",
+          patternTagOverride: "prob_cond_space",
+          trickSummaryOverride: "Sample space {HH, HT, TH} → 1/3",
+          srKey: "cond_coin:2c_ge1h_both",
+        },
+        {
+          seq: 2,
+          op: "add",
+          a: 12,
+          b: 6,
+          userAnswer: 3,
+          rawInput: "3",
+          status: "correct",
+          mode: "visual",
+          reactionMs: 4100,
+          promptText: "EV per roll = ?",
+          expectedDisplay: "3",
+          correctAnswerOverride: 3,
+          answerKind: "fraction",
+          patternTagOverride: "ev_weighted_payoff",
+          trickSummaryOverride: "(2×12 − 4×3) ÷ 6 = 2",
+          srKey: "ev_die:test",
+        },
+      ],
+    });
+    assert.equal(probSaved.attempts[0].errorCategory, "complement_error");
+    const probOv = await store.getOverviewStats();
+    const condStat = probOv.probTopicStats?.find((t) => t.topic === "cond_bayes");
+    assert.equal(condStat?.total, 1);
+    assert.equal(condStat?.correct, 0);
+    const evStat = probOv.probTopicStats?.find((t) => t.topic === "ev_payoffs");
+    assert.equal(evStat?.total, 1);
+    assert.equal(evStat?.correct, 1);
+    const probCoach = await askQuantCoach(store, {
+      question: "Why did I miss this probability question?",
+      focusAttemptId: probSaved.attempts[0].id,
+    });
+    assert.match(probCoach.content, /complement/i);
+    assert.equal(probCoach.recommendedDrill?.targetedDrillId, "prob_cond_bayes");
+
     const updatedSettings = await store.updateSettings({
       aiProvider: "gemini",
       geminiApiKey: "AIzaSyTestSecretKey9876",

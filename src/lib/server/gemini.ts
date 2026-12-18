@@ -10,9 +10,14 @@ import {
   type CoachProvider,
   type Operation,
   type OverviewStats,
+  type ProbDrillId,
   type RecommendedDrill,
   type WeaknessProfile,
 } from "@/lib/math";
+import {
+  isProbPatternTag,
+  mapPatternTagToProbTopic,
+} from "@/lib/probDrills";
 import type { DeskMathStore } from "./store";
 
 export interface AskCoachParams {
@@ -47,22 +52,33 @@ function parseInlineExpression(
 
 function diagnoseMistakeNarrative(attempt: AttemptRecord): string {
   const label = ERROR_CATEGORY_LABEL[attempt.errorCategory];
-  const problem = formatProblemDisplay(attempt.op, attempt.a, attempt.b);
-  const trick = analyzeProblemTrick(
-    attempt.op,
-    attempt.a,
-    attempt.b,
-    attempt.correctAnswer,
-  );
+  const problem =
+    attempt.promptText ?? formatProblemDisplay(attempt.op, attempt.a, attempt.b);
+  const expected = attempt.expectedDisplay ?? String(attempt.correctAnswer);
+  const yours =
+    attempt.rawInput ??
+    (attempt.userAnswer !== null ? String(attempt.userAnswer) : "—");
+  const isCustomPrompt = Boolean(attempt.promptText);
+  const trick = isCustomPrompt
+    ? null
+    : analyzeProblemTrick(attempt.op, attempt.a, attempt.b, attempt.correctAnswer);
 
   const lines: string[] = [];
   if (attempt.status === "wrong") {
     lines.push(
-      `Problem: **${problem} = ${attempt.correctAnswer}** (you entered \`${attempt.userAnswer ?? "—"}\` in ${(attempt.reactionMs / 1000).toFixed(2)}s).`,
+      `Problem: **${problem} = ${expected}** (you entered \`${yours}\` in ${(attempt.reactionMs / 1000).toFixed(2)}s).`,
     );
     lines.push(`Diagnosis: **${label}**.`);
 
-    if (attempt.errorCategory === "off_by_10_power" && attempt.userAnswer !== null) {
+    if (attempt.errorCategory === "complement_error") {
+      lines.push(
+        "You answered the complement `(1 − P)`. Double-check whether the target is `P(event)` or `P(none)` before locking your fraction.",
+      );
+    } else if (attempt.errorCategory === "prob_formula_error") {
+      lines.push(
+        "Re-check conditional sample-space restriction, with- vs. without-replacement denominator shrinkage, or payoff signs/weights before simplifying.",
+      );
+    } else if (attempt.errorCategory === "off_by_10_power" && attempt.userAnswer !== null) {
       const diff = attempt.userAnswer - attempt.correctAnswer;
       lines.push(
         `Your answer was off by ${diff > 0 ? `+${diff}` : diff}. Rehearse the intermediate hundreds/tens subtotal mentally before touching the units digit.`,
@@ -73,24 +89,29 @@ function diagnoseMistakeNarrative(attempt: AttemptRecord): string {
       );
     } else if (attempt.errorCategory === "sign_error") {
       lines.push(
-        `Magnitude was exact, sign inverted. Lock the negative sign first whenever the left operand is smaller than the right.`,
+        `Magnitude was exact, sign inverted. Lock the negative sign first whenever the left operand is smaller than the right (or net EV is negative).`,
       );
     }
   } else if (attempt.status === "skipped" || attempt.status === "timeout") {
     lines.push(
-      `Problem: **${problem} = ${attempt.correctAnswer}** (${attempt.status} at ${(attempt.reactionMs / 1000).toFixed(2)}s).`,
+      `Problem: **${problem} = ${expected}** (${attempt.status} at ${(attempt.reactionMs / 1000).toFixed(2)}s).`,
     );
   } else {
     lines.push(
-      `Problem: **${problem} = ${attempt.correctAnswer}** — solved accurately, but took **${(attempt.reactionMs / 1000).toFixed(2)}s** (slow process speed).`,
+      `Problem: **${problem} = ${expected}** — solved accurately, but took **${(attempt.reactionMs / 1000).toFixed(2)}s** (slow process speed).`,
     );
   }
 
-  lines.push(`\n**Fastest Method — ${trick.strategyName}:**`);
-  for (const step of trick.steps) {
-    lines.push(`- ${step}`);
+  if (trick) {
+    lines.push(`\n**Fastest Method — ${trick.strategyName}:**`);
+    for (const step of trick.steps) {
+      lines.push(`- ${step}`);
+    }
+    lines.push(`*Quant Tip:* ${trick.shortcutTip}`);
+  } else if (attempt.trickSummary) {
+    lines.push(`\n**Fastest Method / Shortcut:**`);
+    lines.push(`- ${attempt.trickSummary}`);
   }
-  lines.push(`*Quant Tip:* ${trick.shortcutTip}`);
   return lines.join("\n");
 }
 
@@ -107,7 +128,20 @@ export function buildBuiltinCoachReply(
   if (focusAttempt) {
     let targetedDrillId: RecommendedDrill["targetedDrillId"];
     let label = `Drill ${OP_LABEL[focusAttempt.op]} Speed`;
-    if (focusAttempt.errorCategory === "sign_error") {
+    if (isProbPatternTag(focusAttempt.patternTag)) {
+      const topic = mapPatternTagToProbTopic(focusAttempt.patternTag);
+      const topicDrillMap: Record<string, { id: ProbDrillId; label: string }> = {
+        dice_coins: { id: "prob_dice_coins", label: "Drill Dice & Coins Prob" },
+        cards_urns: { id: "prob_cards_urns", label: "Drill Cards & Urns Prob" },
+        cond_bayes: { id: "prob_cond_bayes", label: "Drill Conditional & Bayes" },
+        ev_payoffs: { id: "ev_payoffs_linearity", label: "Drill Quick EV & Linearity" },
+        stopping_kelly: { id: "ev_stopping_reroll", label: "Drill Rerolls & Kelly" },
+        odds_edge: { id: "prob_odds_vig", label: "Drill Odds & Implied Prob" },
+      };
+      const match = topic ? topicDrillMap[topic] : undefined;
+      targetedDrillId = match?.id ?? "prob_quick_mix";
+      label = match?.label ?? "Launch Quick Prob & EV Sprint";
+    } else if (focusAttempt.errorCategory === "sign_error") {
       targetedDrillId = "sign_flip";
       label = "Launch Sign-Flip Drill";
     } else if (
@@ -227,6 +261,43 @@ export function buildBuiltinCoachReply(
     };
   }
 
+  if (/\b(prob|probability|ev|expected value|bayes|kelly|odds|reroll|urn|dice)\b/.test(qLower)) {
+    const drillTarget: ProbDrillId = /\bbayes|conditional\b/.test(qLower)
+      ? "prob_cond_bayes"
+      : /\bkelly|reroll|stopping\b/.test(qLower)
+        ? "ev_stopping_reroll"
+        : /\bodds|vig\b/.test(qLower)
+          ? "prob_odds_vig"
+          : "prob_quick_mix";
+    const drillLabel =
+      drillTarget === "prob_cond_bayes"
+        ? "Launch Conditional & Fast Bayes"
+        : drillTarget === "ev_stopping_reroll"
+          ? "Launch Reroll, Stopping & Kelly"
+          : drillTarget === "prob_odds_vig"
+            ? "Launch Odds & Implied Prob"
+            : "Launch Quick Prob & EV Sprint";
+
+    return {
+      provider: "builtin",
+      modelUsed: "deterministic-quant-engine",
+      content: [
+        "**Quick Probability & EV Mental Desk Playbook**",
+        "- **Flip 'at least one' immediately:** Compute `1 − P(none)` (e.g. two dice ≥1 six = `1 − 25/36 = 11/36`) rather than double-counting overlaps.",
+        "- **Odds-ratio Bayes:** Multiply Prior Odds by Likelihood Ratio (`TP / FP`), then convert odds `a : b` into `a / (a + b)`.",
+        "- **Linearity of Expectation:** `E[∑ Xᵢ] = ∑ E[Xᵢ]` holds even without replacement (`E[# Hearts in 13 cards] = 13 × 1/4 = 3.25`).",
+        "- **Break-Even & Kelly:** Break-even probability = `Risk / (Risk + Reward)`; Even-money Kelly = `(2p − 1) × 100%`.",
+      ].join("\n"),
+      recommendedDrill: {
+        label: drillLabel,
+        preset: "targeted",
+        targetedDrillId: drillTarget,
+        operations: ["add", "sub", "mul", "div"],
+        targetMs: 8000,
+      },
+    };
+  }
+
   if (overview.totalAttempts === 0) {
     return {
       provider: "builtin",
@@ -342,27 +413,28 @@ export async function askQuantCoach(
     modeStats: overview.modeStats,
     errorBreakdown: overview.errorBreakdown.slice(0, 5),
     recentIssues: recentIssues.slice(0, 6).map((r) => ({
-      problem: formatProblemDisplay(r.op, r.a, r.b),
-      correctAnswer: r.correctAnswer,
-      userAnswer: r.userAnswer,
+      problem: r.promptText ?? formatProblemDisplay(r.op, r.a, r.b),
+      correctAnswer: r.expectedDisplay ?? r.correctAnswer,
+      userAnswer: r.rawInput ?? r.userAnswer,
       status: r.status,
       reactionMs: r.reactionMs,
       mode: r.mode,
       errorCategory: r.errorCategory,
+      patternTag: r.patternTag,
       trickSummary: r.trickSummary,
     })),
     focusAttempt: focusAttempt
       ? {
-          problem: formatProblemDisplay(
-            focusAttempt.op,
-            focusAttempt.a,
-            focusAttempt.b,
-          ),
-          correctAnswer: focusAttempt.correctAnswer,
-          userAnswer: focusAttempt.userAnswer,
+          problem:
+            focusAttempt.promptText ??
+            formatProblemDisplay(focusAttempt.op, focusAttempt.a, focusAttempt.b),
+          correctAnswer:
+            focusAttempt.expectedDisplay ?? focusAttempt.correctAnswer,
+          userAnswer: focusAttempt.rawInput ?? focusAttempt.userAnswer,
           status: focusAttempt.status,
           reactionMs: focusAttempt.reactionMs,
           errorCategory: focusAttempt.errorCategory,
+          patternTag: focusAttempt.patternTag,
           trickSummary: focusAttempt.trickSummary,
         }
       : null,

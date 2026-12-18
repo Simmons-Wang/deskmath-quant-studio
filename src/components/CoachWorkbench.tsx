@@ -154,6 +154,7 @@ export function CoachWorkbench({
           {[
             "Analyze my biggest speed bottleneck",
             "How do I calculate 56*23 faster?",
+            "Tips for quick Probability & EV",
             "Build a 6-minute drill plan",
             "Tips for Voice mode latency",
           ].map((prompt) => (

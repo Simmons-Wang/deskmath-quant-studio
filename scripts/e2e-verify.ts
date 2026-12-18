@@ -312,6 +312,35 @@ async function main() {
       );
       await assertNoHorizontalOverflow(iphonePage, "iPhone Session Debrief");
 
+      // Probability & EV smoke check on iPhone viewport (390x844)
+      await iphonePage.getByRole("button", { name: "Back to Setup" }).tap();
+      await iphonePage.getByRole("tab", { name: "Probability & EV" }).tap();
+      await iphonePage
+        .getByRole("button", { name: /Dice, Coins & At-Least-One/i })
+        .tap();
+      await iphonePage.getByRole("button", { name: "Start Drill" }).tap();
+      await iphonePage.locator(".prob-prompt-card").waitFor();
+      await iphonePage.getByRole("button", { name: "Touch Keypad" }).tap();
+      await iphonePage.locator(".keypad-grid").waitFor();
+      assert.equal(
+        await iphonePage
+          .locator(".keypad-grid")
+          .getByRole("button", { name: "-", exact: true })
+          .getAttribute("aria-disabled"),
+        "true",
+      );
+      await iphonePage
+        .locator(".keypad-grid")
+        .getByRole("button", { name: "/", exact: true })
+        .waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Prob & EV Live");
+      await iphonePage.getByRole("button", { name: /Skip/i }).tap();
+      await iphonePage.getByRole("button", { name: /End Drill/i }).tap();
+      await iphonePage
+        .getByRole("heading", { name: "Session Debrief" })
+        .waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Prob & EV Debrief");
+
       // Navigate via bottom tab bar to Mistakes
       await iphonePage.locator("nav.app-nav").getByText("Mistakes").tap();
       await iphonePage
@@ -566,6 +595,65 @@ async function main() {
       await pcPage.getByRole("tab", { name: /Quant Interview Tracks/i }).click();
       await pcPage.getByRole("button", { name: /Options & Desk Quick Math/i }).waitFor();
       await assertNoHorizontalOverflow(pcPage, "PC Quant Interview Tracks");
+
+      // Probability & EV tab: MCQ sprint + numeric fraction keypad verification
+      await pcPage.getByRole("tab", { name: "Probability & EV" }).click();
+      const probPanel = pcPage.getByRole("tabpanel", { name: "Probability & EV" });
+      await probPanel
+        .getByRole("button", { name: /Quick Prob & EV Sprint/i })
+        .waitFor();
+      await probPanel
+        .getByRole("button", { name: /Prob & EV Interview Gauntlet/i })
+        .waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Probability & EV Setup");
+
+      await probPanel.getByLabel("4-Choice Trap MCQ").check();
+      await probPanel
+        .getByRole("button", { name: /Quick Prob & EV Sprint/i })
+        .click();
+      await pcPage.getByRole("button", { name: "Start Drill" }).click();
+      await pcPage.locator(".prob-prompt-card").waitFor();
+      assert.equal(await pcPage.locator(".mcq-btn").count(), 4);
+      await assertNoHorizontalOverflow(pcPage, "PC Prob & EV MCQ Live");
+      await pcPage.keyboard.press("1");
+      await pcPage.locator(".drill-tape-details").waitFor();
+      await pcPage.getByRole("button", { name: /End Drill/i }).click();
+      await pcPage
+        .getByRole("heading", { name: "Session Debrief" })
+        .waitFor();
+      await pcPage.getByRole("button", { name: "Back to Setup" }).click();
+
+      await pcPage.getByRole("tab", { name: "Probability & EV" }).click();
+      await probPanel.getByLabel("Type Fraction / Decimal").check();
+      await probPanel
+        .getByRole("button", { name: /Dice, Coins & At-Least-One/i })
+        .click();
+      await pcPage.getByRole("button", { name: "Start Drill" }).click();
+      await pcPage.locator(".prob-prompt-card").waitFor();
+      await pcPage.locator(".keypad-grid").waitFor();
+      await pcPage
+        .locator(".keypad-grid")
+        .getByRole("button", { name: "/", exact: true })
+        .waitFor();
+      await pcPage
+        .locator(".keypad-grid")
+        .getByRole("button", { name: "%", exact: true })
+        .waitFor();
+      assert.equal(
+        await pcPage
+          .locator(".keypad-grid")
+          .getByRole("button", { name: "-", exact: true })
+          .getAttribute("aria-disabled"),
+        "true",
+      );
+      await assertNoHorizontalOverflow(pcPage, "PC Prob & EV Numeric Live");
+      await pcPage.getByRole("button", { name: /Skip/i }).click();
+      await pcPage.getByRole("button", { name: /End Drill/i }).click();
+      await pcPage
+        .getByRole("heading", { name: "Session Debrief" })
+        .waitFor();
+      await pcPage.getByRole("button", { name: "Back to Setup" }).click();
+
       await pcPage.getByRole("tab", { name: /Spaced Review/i }).click();
       await pcPage.getByText("Due Now").waitFor();
       await pcPage.getByRole("tab", { name: /Arithmetic & Targeted/i }).click();
@@ -717,6 +805,9 @@ async function main() {
       // PC Analytics Workbench (includes Trading Games Performance + persisted sessions)
       await pcPage
         .getByRole("heading", { name: "Speed & Accuracy by Operation" })
+        .waitFor();
+      await pcPage
+        .getByRole("heading", { name: "Probability & EV Topic Breakdown" })
         .waitFor();
       await pcPage
         .getByRole("heading", { name: "Trading Games Performance" })

@@ -14,7 +14,42 @@ export type PresetId =
   | "targeted"
   | "custom";
 
-export type AnswerKind = "integer" | "decimal" | "fraction" | "comparison" | "estimate";
+export type AnswerKind =
+  | "integer"
+  | "decimal"
+  | "fraction"
+  | "probability"
+  | "comparison"
+  | "estimate";
+
+export type ProbDifficulty = "core" | "desk" | "interview";
+
+export type ProbDrillId =
+  | "prob_quick_mix"
+  | "prob_dice_coins"
+  | "prob_cards_urns"
+  | "prob_cond_bayes"
+  | "ev_payoffs_linearity"
+  | "ev_stopping_reroll"
+  | "prob_odds_vig"
+  | "prob_interview_gauntlet";
+
+export type ProbTopicId =
+  | "dice_coins"
+  | "cards_urns"
+  | "cond_bayes"
+  | "ev_payoffs"
+  | "stopping_kelly"
+  | "odds_edge";
+
+export interface ProbTopicStats {
+  topic: ProbTopicId;
+  label: string;
+  total: number;
+  correct: number;
+  accuracyPct: number;
+  meanMs: number;
+}
 
 export type ResponseFormat = "numeric" | "mcq";
 
@@ -56,7 +91,8 @@ export type TargetedDrillId =
   | "mistake_replay"
   | "pattern_focus"
   | OtExamId
-  | QuantTrackId;
+  | QuantTrackId
+  | ProbDrillId;
 
 export interface ExamScoringRule {
   correctPts: number;
@@ -127,6 +163,8 @@ export type ErrorCategory =
   | "sign_error"
   | "digit_transposition"
   | "magnitude_error"
+  | "complement_error"
+  | "prob_formula_error"
   | "early_typo"
   | "skipped"
   | "timeout"
@@ -168,6 +206,7 @@ export interface DrillConfig {
   targetPatternTag?: string | null;
   seededProblems?: TargetedProblemSeed[];
   responseFormat?: ResponseFormat;
+  probDifficulty?: ProbDifficulty;
   examRule?: ExamScoringRule | null;
   seededSpacedCards?: SpacedCard[];
 }
@@ -185,9 +224,12 @@ export interface MathProblem {
   answerDisplay?: string;
   acceptedAnswers?: string[];
   tolerancePct?: number;
+  promptCategory?: string;
+  promptContext?: string;
   promptSubtitle?: string;
   chainSteps?: string[];
   mcqOptions?: QuantMcqOption[];
+  trapDistractors?: Array<{ label: string; value: string; trapTag: string }>;
   trickOverride?: TrickAnalysis;
   srKey?: string;
 }
@@ -389,6 +431,7 @@ export interface OverviewStats {
     issueCount: number;
     meanMs: number;
   }>;
+  probTopicStats?: ProbTopicStats[];
   recentSessions: SessionRecord[];
 }
 
@@ -432,6 +475,8 @@ export const ERROR_CATEGORY_LABEL: Record<ErrorCategory, string> = {
   sign_error: "Sign Inversion",
   digit_transposition: "Digit Transposition",
   magnitude_error: "Magnitude / Estimate Error",
+  complement_error: "Complement (1 − P) Slip",
+  prob_formula_error: "Prob / EV Setup Slip",
   early_typo: "Partial / Typing Error",
   skipped: "Skipped",
   timeout: "Timed Out",
@@ -730,6 +775,13 @@ export function getTargetedDrillMeta(
 }
 
 export function canConfigProduceNegative(config: DrillConfig): boolean {
+  if (
+    config.targetedDrillId === "prob_dice_coins" ||
+    config.targetedDrillId === "prob_cards_urns" ||
+    config.targetedDrillId === "prob_cond_bayes"
+  ) {
+    return false;
+  }
   if (config.ranges.sub.allowNegative) return true;
   if (
     config.targetedDrillId === "sign_flip" ||
@@ -741,11 +793,21 @@ export function canConfigProduceNegative(config: DrillConfig): boolean {
     config.targetedDrillId === "quant_missing_compare" ||
     config.targetedDrillId === "quant_sequences" ||
     config.targetedDrillId === "quant_chained_audio" ||
-    config.targetedDrillId === "quant_options_desk"
+    config.targetedDrillId === "quant_options_desk" ||
+    config.targetedDrillId === "prob_quick_mix" ||
+    config.targetedDrillId === "ev_payoffs_linearity" ||
+    config.targetedDrillId === "ev_stopping_reroll" ||
+    config.targetedDrillId === "prob_odds_vig" ||
+    config.targetedDrillId === "prob_interview_gauntlet"
   ) {
     return true;
   }
-  if (config.targetPatternTag?.includes("negative")) return true;
+  if (
+    config.targetPatternTag?.includes("negative") ||
+    config.targetPatternTag?.startsWith("ev_")
+  ) {
+    return true;
+  }
   if (config.seededProblems?.some((seed) => computeExpectedAnswer(seed.op, seed.a, seed.b) < 0)) {
     return true;
   }
@@ -776,6 +838,14 @@ export function formatPresetLabel(preset: string): string {
       quant_estimation_ev: "Estimation, Roots & Quick EV",
       quant_chained_audio: "Chained Running-Total",
       quant_options_desk: "Options & Desk Quick Math",
+      prob_quick_mix: "Quick Prob & EV Sprint",
+      prob_dice_coins: "Dice, Coins & At-Least-One",
+      prob_cards_urns: "Cards, Urns & Sampling",
+      prob_cond_bayes: "Conditional & Fast Bayes",
+      ev_payoffs_linearity: "Quick EV & Linearity",
+      ev_stopping_reroll: "Reroll, Stopping & Kelly",
+      prob_odds_vig: "Odds, Implied Prob & Edge",
+      prob_interview_gauntlet: "Prob & EV Interview Gauntlet",
       spaced_review: "Spaced Review (SM-2)",
     };
     if (extendedLabels[id]) return extendedLabels[id] as string;
@@ -824,6 +894,18 @@ export function formatPatternLabel(patternTag: string): string {
     options_straddle: "ATM Straddle Approx",
     options_delta_gamma: "Delta / Gamma P&L",
     options_vig_prob: "Implied Prob & Vig",
+    prob_dice_sum: "2-Dice Sum & Max",
+    prob_coin_atleast: "Coins & At-Least-One",
+    prob_urn_sampling: "Urns & Sampling",
+    prob_cards_draw: "52-Card Deck Draws",
+    prob_cond_space: "Conditional Sample Space",
+    prob_bayes_update: "Fast Bayes Update",
+    ev_weighted_payoff: "Asymmetric Payoff EV",
+    ev_linearity: "Linearity & Indicators",
+    ev_reroll_stop: "Reroll & Waiting Time",
+    ev_kelly_breakeven: "Kelly & Break-Even",
+    prob_odds_convert: "Odds ↔ Implied Prob",
+    ev_vig_edge: "No-Vig Fair & Trade Edge",
   };
   if (staticLabels[patternTag]) return staticLabels[patternTag];
   return patternTag.replace(/_/g, " ");
@@ -917,14 +999,16 @@ export function buildPatternFocusConfig(
   prevConfig: DrillConfig,
 ): DrillConfig {
   const base = structuredClone(DRILL_PRESETS.desk_pro.config);
-  const allowNegative = patternTag.includes("negative");
+  const isProbOrEv = patternTag.startsWith("prob_") || patternTag.startsWith("ev_");
+  const allowNegative =
+    patternTag.includes("negative") || patternTag.startsWith("ev_");
   return {
     ...base,
     preset: "targeted",
     format: "fixed",
     submissionMode: "enter",
     questionCount: 15,
-    operations: [op],
+    operations: isProbOrEv ? ["add", "sub", "mul", "div"] : [op],
     ranges: {
       ...base.ranges,
       sub: {
@@ -935,7 +1019,7 @@ export function buildPatternFocusConfig(
     mode: prevConfig.mode,
     blindVoiceMode: prevConfig.blindVoiceMode,
     speechRate: prevConfig.speechRate,
-    targetMs: prevConfig.targetMs,
+    targetMs: isProbOrEv ? 8000 : prevConfig.targetMs,
     targetedDrillId: "pattern_focus",
     targetedDrillLabel: `Pattern · ${formatPatternLabel(patternTag)}`,
     targetPatternTag: patternTag,
@@ -1435,8 +1519,9 @@ export function classifyAttemptError(params: {
   userAnswer: number | null;
   reactionMs: number;
   targetMs: number;
+  answerKind?: AnswerKind;
 }): ErrorCategory {
-  const { status, correctAnswer, userAnswer, reactionMs, targetMs } = params;
+  const { status, correctAnswer, userAnswer, reactionMs, targetMs, answerKind } = params;
   if (status === "skipped") return "skipped";
   if (status === "timeout") return "timeout";
   if (status === "correct") {
@@ -1444,6 +1529,38 @@ export function classifyAttemptError(params: {
   }
   if (userAnswer === null || Number.isNaN(userAnswer)) return "early_typo";
   if (userAnswer === -correctAnswer && correctAnswer !== 0) return "sign_error";
+
+  if (answerKind === "probability") {
+    if (Math.abs(userAnswer - (1 - correctAnswer)) <= 0.002) {
+      return "complement_error";
+    }
+    if (userAnswer < 0 || userAnswer > 1) {
+      return "magnitude_error";
+    }
+    return "prob_formula_error";
+  }
+
+  if (answerKind === "fraction" && !Number.isInteger(correctAnswer)) {
+    if (
+      correctAnswer > 0 &&
+      correctAnswer < 1 &&
+      Math.abs(userAnswer - (1 - correctAnswer)) <= 0.002
+    ) {
+      return "complement_error";
+    }
+    if (correctAnswer > 0 && correctAnswer < 1 && (userAnswer < 0 || userAnswer > 1)) {
+      return "magnitude_error";
+    }
+    if (
+      correctAnswer !== 0 &&
+      userAnswer !== 0 &&
+      (Math.abs(userAnswer / correctAnswer) > 2 ||
+        Math.abs(correctAnswer / userAnswer) > 2)
+    ) {
+      return "magnitude_error";
+    }
+    return "prob_formula_error";
+  }
 
   const diff = Math.abs(userAnswer - correctAnswer);
   if (diff === 10 || diff === 100 || diff === 1000 || diff === 20 || diff === 200) {

@@ -20,12 +20,18 @@ import {
   type OpStats,
   type Operation,
   type OverviewStats,
+  type ProbTopicId,
+  type ProbTopicStats,
   type PublicSettings,
   type SaveSessionInput,
   type SessionRecord,
   type SpacedCard,
   type WeaknessProfile,
 } from "@/lib/math";
+import {
+  mapPatternTagToProbTopic,
+  PROB_TOPIC_LABELS,
+} from "@/lib/probDrills";
 import {
   computeMinuteSplits,
   isCardDue,
@@ -285,6 +291,7 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
       userAnswer: att.userAnswer,
       reactionMs,
       targetMs: input.targetMs,
+      answerKind: att.answerKind,
     });
     const patternTag =
       att.patternTagOverride?.trim() || classifyPatternTag(att.op, att.a, att.b);
@@ -570,6 +577,34 @@ function computeOverview(
 
   const dueReviewCount = spacedCards.filter((c) => isCardDue(c)).length;
 
+  const probTopics: ProbTopicId[] = [
+    "dice_coins",
+    "cards_urns",
+    "cond_bayes",
+    "ev_payoffs",
+    "stopping_kelly",
+    "odds_edge",
+  ];
+  const probTopicStats: ProbTopicStats[] = probTopics.map((topic) => {
+    const list = recentAttempts.filter(
+      (a) => mapPatternTagToProbTopic(a.patternTag) === topic,
+    );
+    const correct = list.filter((a) => a.status === "correct").length;
+    const meanMs =
+      list.length > 0
+        ? Math.round(list.reduce((s, a) => s + a.reactionMs, 0) / list.length)
+        : 0;
+    return {
+      topic,
+      label: PROB_TOPIC_LABELS[topic],
+      total: list.length,
+      correct,
+      accuracyPct:
+        list.length > 0 ? Number(((correct / list.length) * 100).toFixed(1)) : 0,
+      meanMs,
+    };
+  });
+
   return {
     totalSessions: sortedSessions.length,
     totalAttempts,
@@ -583,6 +618,7 @@ function computeOverview(
     modeStats,
     errorBreakdown,
     weakPatterns,
+    probTopicStats,
     recentSessions: sortedSessions.slice(0, 12),
   };
 }

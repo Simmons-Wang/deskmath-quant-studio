@@ -37,6 +37,10 @@ import {
   getOtExamMeta,
   getQuantTrackMeta,
 } from "@/lib/quantDrills";
+import {
+  buildProbDrillConfig,
+  getProbDrillMeta,
+} from "@/lib/probDrills";
 import { api, setAuthTokenGetter } from "@/lib/client/api";
 import {
   getFirebaseClientAuth,
@@ -385,6 +389,10 @@ export function DeskMathStudio() {
         const trackMeta = getQuantTrackMeta(tid);
         if (trackMeta) {
           return buildQuantTrackConfig(trackMeta.id, prev);
+        }
+        const probMeta = getProbDrillMeta(tid);
+        if (probMeta) {
+          return buildProbDrillConfig(probMeta.id, prev);
         }
       }
       if (drill.targetedDrillId === "pattern_focus" && drill.targetPatternTag) {

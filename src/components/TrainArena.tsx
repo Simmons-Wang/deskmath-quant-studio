@@ -43,6 +43,8 @@ import {
   type OtExamId,
   type OverviewStats,
   type PresetId,
+  type ProbDifficulty,
+  type ProbDrillId,
   type PublicSettings,
   type QuantTrackId,
   type ResponseFormat,
@@ -52,6 +54,13 @@ import {
   type TrainingMode,
   type TrickAnalysis,
 } from "@/lib/math";
+import {
+  buildProbDrillConfig,
+  getProbDrillMeta,
+  isProbDrillId,
+  PROB_DRILLS,
+  type ProbCategory,
+} from "@/lib/probDrills";
 import {
   buildOtExamConfig,
   buildQuantTrackConfig,
@@ -125,12 +134,13 @@ interface TrainArenaProps {
 
 type DrillPhase = "setup" | "running" | "summary";
 type TargetFilter = "all" | "speed" | "accuracy" | "voice";
-type SetupTabId = "classic" | "ot_exams" | "quant_tracks" | "spaced";
+type SetupTabId = "classic" | "ot_exams" | "quant_tracks" | "prob_ev" | "spaced";
 
 const SETUP_TABS: Array<{ id: SetupTabId; label: string }> = [
   { id: "classic", label: "Arithmetic & Targeted" },
   { id: "ot_exams", label: "OT Exam Simulators" },
   { id: "quant_tracks", label: "Quant Interview Tracks" },
+  { id: "prob_ev", label: "Probability & EV" },
   { id: "spaced", label: "Spaced Review (SM-2)" },
 ];
 
@@ -199,6 +209,11 @@ export function TrainArena({
   const [chainVisibleCount, setChainVisibleCount] = useState(0);
   const [otResponseFormat, setOtResponseFormat] = useState<ResponseFormat>("mcq");
   const [otStrictMode, setOtStrictMode] = useState(true);
+  const [probDifficulty, setProbDifficulty] = useState<ProbDifficulty>("desk");
+  const [probResponseFormat, setProbResponseFormat] = useState<ResponseFormat>("numeric");
+  const [probTimedSprint, setProbTimedSprint] = useState(false);
+  const [probStrictMode, setProbStrictMode] = useState(false);
+  const [probCategoryFilter, setProbCategoryFilter] = useState<ProbCategory>("all");
 
   const inputRef = useRef<HTMLInputElement>(null);
   const isCoarsePointerRef = useRef(false);
@@ -976,6 +991,15 @@ export function TrainArena({
         : TARGETED_DRILLS.filter((d) => d.category === targetFilter),
     [targetFilter],
   );
+  const filteredProbDrills = useMemo(
+    () =>
+      probCategoryFilter === "all"
+        ? PROB_DRILLS
+        : PROB_DRILLS.filter(
+            (d) => d.category === probCategoryFilter || d.category === "mixed",
+          ),
+    [probCategoryFilter],
+  );
 
   const isComparisonStage =
     phase === "running" && currentProblem?.answerKind === "comparison";
@@ -987,8 +1011,14 @@ export function TrainArena({
   const allowDecimal =
     currentProblem?.answerKind === "decimal" ||
     currentProblem?.answerKind === "estimate" ||
-    currentProblem?.answerKind === "fraction";
-  const allowSlash = currentProblem?.answerKind === "fraction";
+    currentProblem?.answerKind === "fraction" ||
+    currentProblem?.answerKind === "probability";
+  const allowSlash =
+    currentProblem?.answerKind === "fraction" ||
+    currentProblem?.answerKind === "probability";
+  const allowPctKey = currentProblem?.answerKind === "probability";
+  const problemAllowsNegative =
+    currentProblem?.answerKind === "probability" ? false : allowNegative;
 
   useEffect(() => {
     if (phase !== "running" || (!isMcqStage && !isComparisonStage)) return;
@@ -1115,12 +1145,21 @@ export function TrainArena({
     const allowDec =
       prob?.answerKind === "decimal" ||
       prob?.answerKind === "estimate" ||
-      prob?.answerKind === "fraction";
-    const allowSl = prob?.answerKind === "fraction";
+      prob?.answerKind === "fraction" ||
+      prob?.answerKind === "probability";
+    const allowSl =
+      prob?.answerKind === "fraction" || prob?.answerKind === "probability";
+    const allowPct = prob?.answerKind === "probability";
+    const canNeg = prob?.answerKind === "probability" ? false : allowNegative;
 
     let sanitized = raw;
     if (allowSl) {
-      sanitized = sanitized.replace(/(?!^-)[^0-9./]/g, "");
+      sanitized = sanitized.replace(
+        allowPct ? /(?!^-)[^0-9./%]/g : /(?!^-)[^0-9./]/g,
+        "",
+      );
+      const pctSuffix = allowPct && sanitized.endsWith("%") ? "%" : "";
+      sanitized = sanitized.replace(/%/g, "") + pctSuffix;
       const slashParts = sanitized.split("/");
       if (slashParts.length > 2) {
         sanitized = `${slashParts[0]}/${slashParts.slice(1).join("")}`;
@@ -1134,7 +1173,7 @@ export function TrainArena({
     } else {
       sanitized = sanitized.replace(/(?!^-)[^0-9]/g, "");
     }
-    if (!allowNegative) {
+    if (!canNeg) {
       sanitized = sanitized.replace(/-/g, "");
     }
 
@@ -1145,13 +1184,15 @@ export function TrainArena({
 
     if (hadInvalidChars) {
       triggerReject(
-        allowSl
-          ? "Digits, / or . only"
-          : allowDec
-            ? "Digits or . only"
-            : allowNegative
-              ? "Digits or − only"
-              : "Negatives disabled",
+        allowPct
+          ? "Digits, /, . or % only"
+          : allowSl
+            ? "Digits, / or . only"
+            : allowDec
+              ? "Digits or . only"
+              : canNeg
+                ? "Digits or − only"
+                : "Negatives disabled",
       );
       return;
     }
@@ -1253,10 +1294,20 @@ export function TrainArena({
       return;
     }
 
+    if (e.key === "%") {
+      if (!allowPctKey) {
+        e.preventDefault();
+        triggerReject("Percent not used here");
+        return;
+      }
+      flashPressedKey("%");
+      return;
+    }
+
     if (e.key === "-") {
       e.preventDefault();
       flashPressedKey("-");
-      if (!allowNegative) {
+      if (!problemAllowsNegative) {
         triggerReject("Negatives disabled");
         return;
       }
@@ -1352,6 +1403,17 @@ export function TrainArena({
 
   const applyQuantTrack = (trackId: Exclude<QuantTrackId, "spaced_review">) => {
     onChangeConfig((prev) => buildQuantTrackConfig(trackId, prev));
+  };
+
+  const applyProbDrill = (drillId: ProbDrillId) => {
+    onChangeConfig((prev) =>
+      buildProbDrillConfig(drillId, prev, {
+        difficulty: probDifficulty,
+        responseFormat: probResponseFormat,
+        timedSprint: probTimedSprint,
+        strictHideAnswer: probStrictMode,
+      }),
+    );
   };
 
   const clearTargetedDrill = () => {
@@ -1645,6 +1707,16 @@ export function TrainArena({
                   </button>
                 )}
               </div>
+            ) : currentProblem.promptContext ? (
+              <div key={currentProblem.id} className="prob-prompt-card is-entering">
+                {currentProblem.promptCategory && (
+                  <span className="status-pill is-neutral prob-category-pill">
+                    {currentProblem.promptCategory}
+                  </span>
+                )}
+                <p className="prob-context-text">{currentProblem.promptContext}</p>
+                <div className="prob-ask-text mono">{currentProblem.displayText}</div>
+              </div>
             ) : (
               <div
                 key={currentProblem.id}
@@ -1724,7 +1796,7 @@ export function TrainArena({
                 className="answer-form"
                 onSubmit={handleFormSubmit}
               >
-                {allowNegative && (
+                {problemAllowsNegative && (
                   <button
                     type="button"
                     className={`btn${pressedKey === "-" ? " is-pressed" : ""}`}
@@ -1753,11 +1825,13 @@ export function TrainArena({
                   </button>
                 )}
                 <label htmlFor="drill-answer-input" className="visually-hidden">
-                  {allowSlash
-                    ? "Fraction or decimal answer"
-                    : allowDecimal
-                      ? "Decimal answer"
-                      : "Integer answer"}
+                  {allowPctKey
+                    ? "Probability as fraction, decimal, or percent"
+                    : allowSlash
+                      ? "Fraction or decimal answer"
+                      : allowDecimal
+                        ? "Decimal answer"
+                        : "Integer answer"}
                 </label>
                 <input
                   ref={inputRef}
@@ -1769,11 +1843,13 @@ export function TrainArena({
                   }
                   readOnly={showKeypad && isCoarsePointer}
                   pattern={
-                    allowSlash
-                      ? "-?[0-9./]*"
-                      : allowDecimal
-                        ? "-?[0-9.]*"
-                        : "-?[0-9]*"
+                    allowPctKey
+                      ? "-?[0-9./]*%?"
+                      : allowSlash
+                        ? "-?[0-9./]*"
+                        : allowDecimal
+                          ? "-?[0-9.]*"
+                          : "-?[0-9]*"
                   }
                   autoComplete="off"
                   autoCorrect="off"
@@ -1788,13 +1864,15 @@ export function TrainArena({
                     }
                   }}
                   placeholder={
-                    allowSlash
-                      ? "e.g. 5/12"
-                      : allowDecimal
-                        ? "Decimal"
-                        : config.submissionMode === "enter"
-                          ? "Answer"
-                          : "Type answer"
+                    allowPctKey
+                      ? "e.g. 5/12 or 0.25"
+                      : allowSlash
+                        ? "e.g. 5/12"
+                        : allowDecimal
+                          ? "Decimal"
+                          : config.submissionMode === "enter"
+                            ? "Answer"
+                            : "Type answer"
                   }
                 />
                 {(config.submissionMode === "enter" || allowDecimal) && !showKeypad && (
@@ -1908,7 +1986,7 @@ export function TrainArena({
               {["7", "8", "9", "4", "5", "6", "1", "2", "3", "-", "0", "⌫"].map(
                 (key) => {
                   const isNegKey = key === "-";
-                  const negDisabled = isNegKey && !allowNegative;
+                  const negDisabled = isNegKey && !problemAllowsNegative;
                   return (
                     <button
                       key={key}
@@ -1925,7 +2003,7 @@ export function TrainArena({
                         if (key === "⌫") {
                           handleInputChange(inputVal.slice(0, -1), "keypad");
                         } else if (key === "-") {
-                          if (!allowNegative) {
+                          if (!problemAllowsNegative) {
                             triggerReject("Negatives disabled");
                           } else {
                             handleInputChange(
@@ -1976,6 +2054,22 @@ export function TrainArena({
                       }}
                     >
                       /
+                    </button>
+                  )}
+                  {allowPctKey && (
+                    <button
+                      type="button"
+                      className={`keypad-btn${pressedKey === "%" ? " is-pressed" : ""}`}
+                      onPointerDown={(e) => {
+                        flashPressedKey("%");
+                        if (showKeypad) e.preventDefault();
+                      }}
+                      onClick={() => {
+                        handleInputChange(`${inputVal}%`, "keypad");
+                        focusIfHardwareKeyboard();
+                      }}
+                    >
+                      %
                     </button>
                   )}
                 </div>
@@ -2387,8 +2481,12 @@ export function TrainArena({
                       });
                   const displayPrompt =
                     item.promptText ?? formatProblemDisplay(item.op, item.a, item.b);
-                  const displayExpected =
+                  const displayExpectedRaw =
                     item.expectedDisplay ?? String(item.correctAnswer);
+                  const displayExpected =
+                    item.answerKind === "probability" && displayExpectedRaw.includes("/")
+                      ? `${displayExpectedRaw} (${(item.correctAnswer * 100).toFixed(1).replace(/\.0$/, "")}%)`
+                      : displayExpectedRaw;
                   const displayYours = item.rawInput || (item.userAnswer !== null ? String(item.userAnswer) : "—");
                   return (
                     <div
@@ -2469,6 +2567,7 @@ export function TrainArena({
   );
   const activeOtMeta = getOtExamMeta(config.targetedDrillId);
   const activeTrackMeta = getQuantTrackMeta(config.targetedDrillId);
+  const activeProbMeta = getProbDrillMeta(config.targetedDrillId);
   const srSummary = summarizeSpacedDeck(spacedCards);
   const unreviewedCount = overview?.unreviewedIssuesCount ?? 0;
   const weakPatterns = overview?.weakPatterns ?? [];
@@ -2482,7 +2581,7 @@ export function TrainArena({
               Configure Mental Math &amp; Quant Studio
             </h2>
             <p className="section-sub">
-              Integer arithmetic, industry OT exams (+1/−1), quant interview tracks, and SM-2 spaced review.
+              Integer arithmetic, industry OT exams (+1/−1), quant interview tracks, Probability &amp; EV, and SM-2 spaced review.
             </p>
           </div>
           <button
@@ -2505,6 +2604,7 @@ export function TrainArena({
                 {activeTargetedMeta?.focusCue ??
                   activeOtMeta?.subtitle ??
                   activeTrackMeta?.focusCue ??
+                  activeProbMeta?.focusCue ??
                   (config.targetedDrillId === "spaced_review"
                     ? "SM-2 Leitner spaced review of your due weak facts and patterns."
                     : config.targetedDrillId === "mistake_replay"
@@ -3148,6 +3248,208 @@ export function TrainArena({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby={`${setupUid}-tab-prob_ev`}
+          hidden={setupTab !== "prob_ev"}
+        >
+          <div className="stack-lg" style={{ gap: "0.95rem" }}>
+            <div className="panel-subtle prob-controls-bar">
+              <div className="badge-row">
+                <strong style={{ fontSize: "0.875rem", marginInlineEnd: "0.25rem" }}>
+                  Difficulty:
+                </strong>
+                {(
+                  [
+                    { id: "core", label: "Core" },
+                    { id: "desk", label: "Desk" },
+                    { id: "interview", label: "Interview" },
+                  ] as Array<{ id: ProbDifficulty; label: string }>
+                ).map((diff) => (
+                  <div key={diff.id} className="choice-chip">
+                    <input
+                      type="radio"
+                      id={`prob-diff-${diff.id}`}
+                      name="prob-difficulty"
+                      checked={probDifficulty === diff.id}
+                      onChange={() => {
+                        setProbDifficulty(diff.id);
+                        if (isProbDrillId(config.targetedDrillId)) {
+                          const activeId = config.targetedDrillId;
+                          onChangeConfig((prev) =>
+                            buildProbDrillConfig(activeId, prev, {
+                              difficulty: diff.id,
+                              responseFormat: probResponseFormat,
+                              timedSprint: probTimedSprint,
+                              strictHideAnswer: probStrictMode,
+                            }),
+                          );
+                        }
+                      }}
+                    />
+                    <label htmlFor={`prob-diff-${diff.id}`}>{diff.label}</label>
+                  </div>
+                ))}
+              </div>
+
+              <div className="badge-row">
+                <strong style={{ fontSize: "0.875rem", marginInlineEnd: "0.25rem" }}>
+                  Answer Format:
+                </strong>
+                {(
+                  [
+                    { id: "numeric", label: "Type Fraction / Decimal" },
+                    { id: "mcq", label: "4-Choice Trap MCQ" },
+                  ] as Array<{ id: ResponseFormat; label: string }>
+                ).map((fmt) => (
+                  <div key={fmt.id} className="choice-chip">
+                    <input
+                      type="radio"
+                      id={`prob-fmt-${fmt.id}`}
+                      name="prob-response-format"
+                      checked={probResponseFormat === fmt.id}
+                      onChange={() => {
+                        setProbResponseFormat(fmt.id);
+                        if (isProbDrillId(config.targetedDrillId)) {
+                          const activeId = config.targetedDrillId;
+                          onChangeConfig((prev) =>
+                            buildProbDrillConfig(activeId, prev, {
+                              difficulty: probDifficulty,
+                              responseFormat: fmt.id,
+                              timedSprint: probTimedSprint,
+                              strictHideAnswer: probStrictMode,
+                            }),
+                          );
+                        }
+                      }}
+                    />
+                    <label htmlFor={`prob-fmt-${fmt.id}`}>{fmt.label}</label>
+                  </div>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.65rem",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div className="badge-row" role="group" aria-label="Probability and EV categories">
+                  {(
+                    [
+                      { id: "all", label: "All Topics" },
+                      { id: "probability", label: "Probability" },
+                      { id: "ev", label: "EV & Edge" },
+                    ] as Array<{ id: ProbCategory; label: string }>
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`btn btn-sm${probCategoryFilter === cat.id ? " btn-primary" : ""}`}
+                      aria-pressed={probCategoryFilter === cat.id}
+                      onClick={() => setProbCategoryFilter(cat.id)}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="badge-row">
+                  <label
+                    htmlFor="prob-timed-sprint"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.45rem",
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      id="prob-timed-sprint"
+                      type="checkbox"
+                      checked={probTimedSprint}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setProbTimedSprint(checked);
+                        if (isProbDrillId(config.targetedDrillId)) {
+                          const activeId = config.targetedDrillId;
+                          onChangeConfig((prev) =>
+                            buildProbDrillConfig(activeId, prev, {
+                              difficulty: probDifficulty,
+                              responseFormat: probResponseFormat,
+                              timedSprint: checked,
+                              strictHideAnswer: probStrictMode,
+                            }),
+                          );
+                        }
+                      }}
+                    />
+                    Timed Sprint (2m)
+                  </label>
+
+                  <label
+                    htmlFor="prob-strict-mode"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.45rem",
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      id="prob-strict-mode"
+                      type="checkbox"
+                      checked={probStrictMode}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setProbStrictMode(checked);
+                        if (config.targetedDrillId === "prob_interview_gauntlet") {
+                          onChangeConfig((prev) =>
+                            buildProbDrillConfig("prob_interview_gauntlet", prev, {
+                              difficulty: probDifficulty,
+                              responseFormat: probResponseFormat,
+                              timedSprint: probTimedSprint,
+                              strictHideAnswer: checked,
+                            }),
+                          );
+                        }
+                      }}
+                    />
+                    Strict Gauntlet Mode
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="preset-grid-cards">
+              {filteredProbDrills.map((drill) => {
+                const isPressed = config.targetedDrillId === drill.id;
+                return (
+                  <button
+                    key={drill.id}
+                    type="button"
+                    className="subgrid-card"
+                    aria-pressed={isPressed}
+                    onClick={() => applyProbDrill(drill.id)}
+                  >
+                    <span className="preset-name">{drill.name}</span>
+                    <span className="preset-desc">
+                      {drill.subtitle}
+                      <span className="target-example-chip mono">{drill.example}</span>
+                    </span>
+                    <span className="status-pill is-neutral">{drill.badge}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

@@ -1187,7 +1187,8 @@ fieldset.control-group > legend {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .equation-display.is-entering {
+  .equation-display.is-entering,
+  .prob-prompt-card.is-entering {
     animation: equation-enter 115ms ease-out both;
   }
 }
@@ -1431,6 +1432,47 @@ fieldset.control-group > legend {
   font-weight: 600;
   color: var(--text-secondary);
   margin: 0;
+}
+
+.prob-controls-bar {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.prob-prompt-card {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  inline-size: 100%;
+  max-inline-size: 560px;
+  padding: clamp(0.75rem, 1.8vw, 1.15rem) clamp(0.8rem, 2.2vw, 1.25rem);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+.prob-category-pill {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.prob-context-text {
+  font-size: clamp(0.95rem, 0.88rem + 0.35vw, 1.12rem);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  font-weight: 500;
+  max-inline-size: 48ch;
+  margin: 0;
+}
+
+.prob-ask-text {
+  font-size: clamp(1.25rem, 1.05rem + 1vw, 1.95rem);
+  font-weight: 700;
+  line-height: 1.22;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 /* Native <progress> following Modern Web Guidance progress guide */

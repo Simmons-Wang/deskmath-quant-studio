@@ -19,6 +19,7 @@ for (const dir of GAME_DIRS) {
     testFiles.push(path.join(absDir, entry));
   }
 }
+testFiles.push(path.resolve("src/lib/probDrills.test.ts"));
 
 const tsxCli = path.resolve("node_modules/tsx/dist/cli.mjs");
 const result = spawnSync(process.execPath, [tsxCli, "--test", ...testFiles], {

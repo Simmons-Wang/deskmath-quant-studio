@@ -22,6 +22,11 @@ import {
   type MathProblem,
   type Operation,
 } from "@/lib/math";
+import {
+  generateProbProblemByPattern,
+  isProbPatternTag,
+} from "@/lib/probDrills";
+import { evaluateQuantAnswer } from "@/lib/quantDrills";
 import { api } from "@/lib/client/api";
 
 interface MistakesWorkbenchProps {
@@ -209,11 +214,18 @@ export function MistakesWorkbench({
 
   const startSimilarPractice = () => {
     if (!selectedAttempt) return;
-    const sim = generateSimilarProblem(
-      selectedAttempt.op,
-      selectedAttempt.a,
-      selectedAttempt.b,
-    );
+    const sim = isProbPatternTag(selectedAttempt.patternTag)
+      ? (generateProbProblemByPattern(selectedAttempt.patternTag, "desk") ??
+        generateSimilarProblem(
+          selectedAttempt.op,
+          selectedAttempt.a,
+          selectedAttempt.b,
+        ))
+      : generateSimilarProblem(
+          selectedAttempt.op,
+          selectedAttempt.a,
+          selectedAttempt.b,
+        );
     setPracticeProb(sim);
     setPracticeInput("");
     setPracticeFeedback(null);
@@ -223,16 +235,17 @@ export function MistakesWorkbench({
   const submitSimilarPractice = (e: React.FormEvent) => {
     e.preventDefault();
     if (!practiceProb) return;
-    const val = Number.parseInt(practiceInput.trim(), 10);
-    if (Number.isNaN(val)) return;
+    const res = evaluateQuantAnswer(practiceProb, practiceInput);
+    if (!res.valid) return;
     const ms = Math.round(performance.now() - practiceStartRef.current);
-    if (val === practiceProb.answer) {
+    const expected = practiceProb.answerDisplay ?? String(practiceProb.answer);
+    if (res.isCorrect) {
       setPracticeFeedback(
-        `Exact! ${practiceProb.displayText} = ${practiceProb.answer} in ${(ms / 1000).toFixed(2)}s`,
+        `Exact! ${practiceProb.displayText} = ${expected} in ${(ms / 1000).toFixed(2)}s`,
       );
     } else {
       setPracticeFeedback(
-        `Missed (${val}). Answer is ${practiceProb.answer} (${(ms / 1000).toFixed(2)}s).`,
+        `Missed (${res.normalizedInput}). Answer is ${expected} (${(ms / 1000).toFixed(2)}s).`,
       );
     }
   };
@@ -595,12 +608,19 @@ export function MistakesWorkbench({
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={() =>
+                onClick={() => {
+                  const probText =
+                    selectedAttempt.promptText ??
+                    formatProblemDisplay(
+                      selectedAttempt.op,
+                      selectedAttempt.a,
+                      selectedAttempt.b,
+                    );
                   onAskCoachAboutAttempt(
                     selectedAttempt.id,
-                    `Analyze my attempt on ${formatProblemDisplay(selectedAttempt.op, selectedAttempt.a, selectedAttempt.b)} and teach me the fastest shortcut.`,
-                  )
-                }
+                    `Analyze my attempt on ${probText} and teach me the fastest shortcut.`,
+                  );
+                }}
               >
                 <MessageSquare size={14} aria-hidden="true" /> Ask Coach
               </button>
@@ -653,6 +673,11 @@ export function MistakesWorkbench({
                 className="panel-subtle"
                 style={{ borderColor: "var(--accent)" }}
               >
+                {practiceProb.promptContext && (
+                  <p className="hint" style={{ marginBlockEnd: "0.35rem" }}>
+                    {practiceProb.promptContext}
+                  </p>
+                )}
                 <form
                   onSubmit={submitSimilarPractice}
                   style={{
@@ -664,25 +689,43 @@ export function MistakesWorkbench({
                 >
                   <span
                     className="mono"
-                    style={{ fontSize: "1.1rem", fontWeight: 700 }}
+                    style={{ fontSize: "1.05rem", fontWeight: 700 }}
                   >
-                    {practiceProb.displayText} =
+                    {practiceProb.promptContext
+                      ? practiceProb.displayText
+                      : `${practiceProb.displayText} =`}
                   </span>
                   <label htmlFor="similar-input" className="visually-hidden">
-                    Practice similar integer answer
+                    Practice similar answer
                   </label>
                   <input
                     id="similar-input"
                     className="input mono"
-                    style={{ maxInlineSize: "120px" }}
+                    style={{ maxInlineSize: "140px" }}
                     type="text"
-                    inputMode="numeric"
+                    inputMode={
+                      !practiceProb.answerKind || practiceProb.answerKind === "integer"
+                        ? "numeric"
+                        : "text"
+                    }
                     autoFocus
                     value={practiceInput}
-                    onChange={(e) =>
-                      setPracticeInput(e.target.value.replace(/(?!^-)[^0-9]/g, ""))
+                    onChange={(e) => {
+                      const allowExt =
+                        practiceProb.answerKind &&
+                        practiceProb.answerKind !== "integer";
+                      setPracticeInput(
+                        e.target.value.replace(
+                          allowExt ? /(?!^-)[^0-9./%]/g : /(?!^-)[^0-9]/g,
+                          "",
+                        ),
+                      );
+                    }}
+                    placeholder={
+                      practiceProb.answerKind === "probability"
+                        ? "e.g. 5/12"
+                        : "Answer"
                     }
-                    placeholder="Answer"
                   />
                   <button type="submit" className="btn btn-primary btn-sm">
                     Check

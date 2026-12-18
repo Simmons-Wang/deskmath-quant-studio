@@ -14,6 +14,12 @@ import {
   type ResponseFormat,
   type SpacedCard,
 } from "./math";
+import {
+  generateProbDrillProblem,
+  generateProbProblemByPattern,
+  isProbDrillId,
+  isProbPatternTag,
+} from "./probDrills";
 
 export interface OtExamMeta {
   id: OtExamId;
@@ -1561,7 +1567,10 @@ function generateOtExamProblem(examId: OtExamId): MathProblem {
 // ---------------------------------------------------------------------------
 
 function formatOptionLikeProblem(val: number, problem: MathProblem): string {
-  if (problem.answerKind === "fraction" && problem.answerDisplay?.includes("/")) {
+  if (
+    (problem.answerKind === "fraction" || problem.answerKind === "probability") &&
+    problem.answerDisplay?.includes("/")
+  ) {
     const [nStr, dStr] = problem.answerDisplay.split("/");
     const n = Number.parseInt(nStr, 10);
     const d = Number.parseInt(dStr, 10);
@@ -1587,34 +1596,67 @@ export function buildAdversarialMcqOptions(problem: MathProblem): QuantMcqOption
     candidates.push({ label, value: label, trapTag });
   };
 
-  if (problem.answerKind === "fraction" && problem.answerDisplay?.includes("/")) {
+  if (problem.trapDistractors && problem.trapDistractors.length > 0) {
+    for (const trap of problem.trapDistractors) {
+      tryPush(trap.label, trap.trapTag);
+    }
+  }
+
+  if (
+    candidates.length < 3 &&
+    (problem.answerKind === "fraction" || problem.answerKind === "probability") &&
+    problem.answerDisplay?.includes("/")
+  ) {
     const [nStr, dStr] = problem.answerDisplay.split("/");
     const n = Number.parseInt(nStr, 10);
     const d = Number.parseInt(dStr, 10);
+    const isProb = problem.answerKind === "probability";
     if (Number.isFinite(n) && Number.isFinite(d) && d > 1) {
-      const g1 = gcd(Math.max(1, n + 1), d);
-      tryPush(`${Math.max(1, n + 1) / g1}/${d / g1}`, "off_by_unit");
+      if (!isProb || n + 1 < d) {
+        const g1 = gcd(Math.max(1, n + 1), d);
+        tryPush(`${Math.max(1, n + 1) / g1}/${d / g1}`, "off_by_unit");
+      }
       if (n > 1) {
         const g2 = gcd(n - 1, d);
         tryPush(`${(n - 1) / g2}/${d / g2}`, "off_by_unit");
       }
       const g3 = gcd(n, d + 1);
-      tryPush(`${n / g3}/${(d + 1) / g3}`, "denom_slip");
-      tryPush(`${d}/${Math.max(1, n)}`, "inverted_ratio");
+      if (!isProb || n < d + 1) {
+        tryPush(`${n / g3}/${(d + 1) / g3}`, "denom_slip");
+      }
+      if (!isProb) {
+        tryPush(`${d}/${Math.max(1, n)}`, "inverted_ratio");
+      } else {
+        const gComp = gcd(d - n, d);
+        if (d - n > 0) {
+          tryPush(`${(d - n) / gComp}/${d / gComp}`, "complement_trap");
+        }
+      }
       const g4 = gcd(n + 2, d + 2);
-      tryPush(`${(n + 2) / g4}/${(d + 2) / g4}`, "carry_slip");
+      if (!isProb || n + 2 < d + 2) {
+        tryPush(`${(n + 2) / g4}/${(d + 2) / g4}`, "carry_slip");
+      }
     }
-  } else if (problem.answerKind === "decimal" || !Number.isInteger(problem.answer)) {
+  } else if (
+    candidates.length < 3 &&
+    (problem.answerKind === "decimal" || !Number.isInteger(problem.answer))
+  ) {
     const abs = Math.abs(problem.answer);
     const step = abs < 1 ? 0.1 : abs < 10 ? 0.5 : 10;
-    tryPush(formatOptionLikeProblem(roundClean(problem.answer * 10, 4), problem), "decimal_shift");
-    tryPush(formatOptionLikeProblem(roundClean(problem.answer / 10, 4), problem), "decimal_shift");
-    tryPush(formatOptionLikeProblem(roundClean(problem.answer + step, 4), problem), "carry_slip");
-    tryPush(formatOptionLikeProblem(roundClean(problem.answer - step, 4), problem), "carry_slip");
-    if (problem.answer !== 0) {
+    if (problem.answerKind !== "probability") {
+      tryPush(formatOptionLikeProblem(roundClean(problem.answer * 10, 4), problem), "decimal_shift");
+      tryPush(formatOptionLikeProblem(roundClean(problem.answer / 10, 4), problem), "decimal_shift");
+    }
+    if (problem.answerKind !== "probability" || problem.answer + step < 1) {
+      tryPush(formatOptionLikeProblem(roundClean(problem.answer + step, 4), problem), "carry_slip");
+    }
+    if (problem.answerKind !== "probability" || problem.answer - step > 0) {
+      tryPush(formatOptionLikeProblem(roundClean(problem.answer - step, 4), problem), "carry_slip");
+    }
+    if (problem.answer !== 0 && problem.answerKind !== "probability") {
       tryPush(formatOptionLikeProblem(roundClean(-problem.answer, 4), problem), "sign_error");
     }
-  } else {
+  } else if (candidates.length < 3) {
     const ans = Math.round(problem.answer);
     const abs = Math.abs(ans);
     if (abs >= 20) {
@@ -1635,13 +1677,36 @@ export function buildAdversarialMcqOptions(problem: MathProblem): QuantMcqOption
   }
 
   // Fallback padding if still < 3 distractors
-  let delta = 1;
-  while (candidates.length < 3 && delta < 30) {
-    const candidate = Number.isInteger(problem.answer)
-      ? String(problem.answer + delta)
-      : String(roundClean(problem.answer + delta * 0.25, 4));
-    tryPush(candidate, "offset");
-    delta += 1;
+  if (problem.answerKind === "probability") {
+    const safeProbFallbacks = [
+      "1/2",
+      "1/3",
+      "2/3",
+      "1/4",
+      "3/4",
+      "1/5",
+      "2/5",
+      "3/5",
+      "4/5",
+      "1/6",
+      "5/6",
+      "1/8",
+      "3/8",
+      "5/8",
+    ];
+    for (const lbl of safeProbFallbacks) {
+      if (candidates.length >= 3) break;
+      tryPush(lbl, "offset");
+    }
+  } else {
+    let delta = 1;
+    while (candidates.length < 3 && delta < 30) {
+      const candidate = Number.isInteger(problem.answer)
+        ? String(problem.answer + delta)
+        : String(roundClean(problem.answer + delta * 0.25, 4));
+      tryPush(candidate, "offset");
+      delta += 1;
+    }
   }
 
   const finalOptions: QuantMcqOption[] = [
@@ -1730,6 +1795,18 @@ export function generateQuantOrStandardProblem(
     problem = generateChainedProblem();
   } else if (id === "quant_options_desk") {
     problem = generateOptionsDeskProblem();
+  } else if (id && isProbDrillId(id)) {
+    problem = generateProbDrillProblem(id, config.probDifficulty ?? "desk");
+  } else if (
+    id === "pattern_focus" &&
+    config.targetPatternTag &&
+    isProbPatternTag(config.targetPatternTag)
+  ) {
+    problem =
+      generateProbProblemByPattern(
+        config.targetPatternTag,
+        config.probDifficulty ?? "desk",
+      ) ?? generateProblem(config, excludeKey, options);
   } else {
     problem = generateProblem(config, excludeKey, options);
   }
@@ -1771,9 +1848,11 @@ export function evaluateQuantAnswer(
   problem: MathProblem,
   rawInput: string,
 ): QuantEvalResult {
-  const trimmed = rawInput.trim().replace(/,/g, "").replace(/%$/, "");
+  const rawCompact = rawInput.trim().replace(/,/g, "");
+  const hadPct = rawCompact.endsWith("%");
+  const trimmed = hadPct ? rawCompact.slice(0, -1).trim() : rawCompact;
   if (!trimmed || trimmed === "-" || trimmed === "." || trimmed === "-.") {
-    return { valid: false, numericValue: null, isCorrect: false, normalizedInput: trimmed };
+    return { valid: false, numericValue: null, isCorrect: false, normalizedInput: rawCompact };
   }
 
   if (problem.answerKind === "comparison") {
@@ -1790,21 +1869,25 @@ export function evaluateQuantAnswer(
   }
 
   let parsedNum: number | null = null;
+  let isFractionInput = false;
 
   const fracMatch = trimmed.match(/^(-?\d+)\s*\/\s*([1-9]\d*)$/);
   if (fracMatch) {
     const num = Number.parseInt(fracMatch[1], 10);
     const den = Number.parseInt(fracMatch[2], 10);
     if (den !== 0) {
-      parsedNum = num / den;
+      parsedNum = hadPct ? (num / den) / 100 : num / den;
+      isFractionInput = true;
     }
   } else if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
     const n = Number.parseFloat(trimmed);
-    if (Number.isFinite(n)) parsedNum = n;
+    if (Number.isFinite(n)) {
+      parsedNum = problem.answerKind === "probability" && hadPct ? n / 100 : n;
+    }
   }
 
   if (parsedNum === null || !Number.isFinite(parsedNum)) {
-    return { valid: false, numericValue: null, isCorrect: false, normalizedInput: trimmed };
+    return { valid: false, numericValue: null, isCorrect: false, normalizedInput: rawCompact };
   }
 
   if (problem.answerKind === "estimate" && problem.tolerancePct && problem.answer !== 0) {
@@ -1818,12 +1901,23 @@ export function evaluateQuantAnswer(
     };
   }
 
-  const eps = problem.answerKind === "integer" || !problem.answerKind ? 1e-9 : 1e-4;
+  const eps =
+    problem.answerKind === "probability"
+      ? isFractionInput
+        ? 1e-6
+        : 1e-3
+      : problem.answerKind === "fraction"
+        ? isFractionInput
+          ? 1e-6
+          : 1e-3
+        : problem.answerKind === "integer" || !problem.answerKind
+          ? 1e-9
+          : 1e-4;
   return {
     valid: true,
     numericValue: roundClean(parsedNum, 6),
     isCorrect: Math.abs(parsedNum - problem.answer) <= eps,
-    normalizedInput: trimmed,
+    normalizedInput: rawCompact,
   };
 }
 
@@ -2058,6 +2152,27 @@ export function evaluateIndustryBenchmark(params: {
       meterMax: maxScore,
       passed,
       note: `Net score ${score} vs pass cutoff ${target}/${maxScore}.`,
+    };
+  }
+
+  if (params.preset.includes("prob_interview_gauntlet")) {
+    const target = params.passTarget ?? 14;
+    const maxScore = 20;
+    const score = params.netScore ?? params.correctCount;
+    const passed = score >= target;
+    return {
+      benchmarkName: "Prob & EV Interview Gauntlet",
+      tier: passed ? "Pass Cutoff Cleared" : "Below Screen Cutoff",
+      percentileLabel:
+        score >= 17
+          ? "Top 10% Quant Screen"
+          : passed
+            ? "Interview-Ready Intuition"
+            : "Needs Faster Setup Recognition",
+      meterValue: Math.max(0, Math.min(maxScore, score)),
+      meterMax: maxScore,
+      passed,
+      note: `Net score ${score} vs pass cutoff ${target}/${maxScore} (+1/−0.5 rule).`,
     };
   }
 

@@ -65,6 +65,8 @@ export function AnalyticsWorkbench({
 
   const visualStat = overview.modeStats.find((m) => m.bucket === "visual");
   const voiceStat = overview.modeStats.find((m) => m.bucket === "voice");
+  const probStats = (overview.probTopicStats ?? []).filter((t) => t.total > 0);
+  const maxProbLatency = Math.max(1000, ...probStats.map((s) => s.meanMs));
 
   const zetamacBest = overview.recentSessions
     .filter((s) => s.preset === "zetamac_120")
@@ -333,6 +335,44 @@ export function AnalyticsWorkbench({
           </div>
         </section>
       </div>
+
+      {probStats.length > 0 && (
+        <section className="panel" aria-labelledby="prob-breakdown-heading">
+          <h2 id="prob-breakdown-heading" className="section-title">
+            Probability &amp; EV Topic Breakdown
+          </h2>
+          <p className="section-sub" style={{ marginBlockEnd: "1rem" }}>
+            Track setup accuracy and speed across probability, Bayes, expected value, stopping, and odds conversions.
+          </p>
+          <div style={{ display: "grid", gap: "0.85rem" }}>
+            {probStats.map((stat) => {
+              const pctWidth = Math.max(
+                8,
+                Math.round((stat.meanMs / maxProbLatency) * 100),
+              );
+              return (
+                <div key={stat.topic} className="bar-row">
+                  <div className="bar-head">
+                    <span>
+                      <strong>{stat.label}</strong>{" "}
+                      <span className="hint">({stat.total} Q)</span>
+                    </span>
+                    <span className="mono">
+                      {(stat.meanMs / 1000).toFixed(2)}s · {stat.accuracyPct}% acc
+                    </span>
+                  </div>
+                  <div className="bar-track" aria-hidden="true">
+                    <div
+                      className="bar-fill"
+                      style={{ width: `${pctWidth}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {overview.weakPatterns.length > 0 && (
         <section className="panel" aria-labelledby="pattern-hotspots-heading">
