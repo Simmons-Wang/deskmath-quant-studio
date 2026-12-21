@@ -501,27 +501,26 @@ export function DeskMathStudio() {
             </div>
             <div>
               <h1 className="brand-title">DeskMath Quant Studio</h1>
-              <p className="brand-sub">
-                Mental Math · Trading Games &amp; Coach
-              </p>
+              <p className="brand-sub">Mental Math · Trading Games</p>
             </div>
           </div>
 
           <div className="toolbar">
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-ghost btn-sm"
               hidden={!canInstall}
               aria-disabled={isInstalling ? "true" : undefined}
               onClick={() => void handleInstallApp()}
             >
-              <Download size={15} aria-hidden="true" /> Install App
+              <Download size={15} aria-hidden="true" />{" "}
+              <span className="header-install-label">Install App</span>
             </button>
 
             {authConfig?.authRequired && authUser && (
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={async () => {
                   const auth = getFirebaseClientAuth(authConfig);
                   if (auth) await signOut(auth);
@@ -533,7 +532,7 @@ export function DeskMathStudio() {
 
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-ghost btn-sm"
               onClick={() => setSettingsOpen(true)}
             >
               <Settings size={15} aria-hidden="true" /> Settings

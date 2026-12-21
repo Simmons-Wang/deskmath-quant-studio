@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AlertTriangle, Award, CheckCircle2, Clock, Zap } from "lucide-react";
+import { AlertTriangle, Award, CheckCircle2, ChevronDown, Clock, Zap } from "lucide-react";
 import { attachValidationSync } from "@/lib/client/validation";
 import {
   botQuote,
@@ -912,6 +912,12 @@ export function TradingGame({
                 </div>
               ))}
             </div>
+            {difficultyKey !== "custom" && (
+              <p className="hint" style={{ marginBlockStart: "0.45rem" }}>
+                {numCards} cards · {numRounds} rounds · {timeToAnswer}s / turn · Spread {minSpread}–{maxSpread}
+                {marketEvents ? " · Events On" : ""}
+              </p>
+            )}
           </fieldset>
 
           <div className="field">
@@ -929,138 +935,133 @@ export function TradingGame({
             </select>
           </div>
 
-          <div className="panel-subtle stack-lg">
-            <div className="range-pair">
+          {!locked && (
+            <div className="divider-top stack-md">
+              <div className="range-pair">
+                <div className="range-row">
+                  <div className="range-head">
+                    <label htmlFor={cardsSliderId}>Number of Cards</label>
+                    <span className="mono">{numCards}</span>
+                  </div>
+                  <input
+                    id={cardsSliderId}
+                    type="range"
+                    min={2}
+                    max={6}
+                    value={numCards}
+                    onChange={(e) => setNumCards(Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="range-row">
+                  <div className="range-head">
+                    <label htmlFor={roundsSliderId}>Number of Rounds</label>
+                    <span className="mono">{numRounds}</span>
+                  </div>
+                  <input
+                    id={roundsSliderId}
+                    type="range"
+                    min={1}
+                    max={10}
+                    value={numRounds}
+                    onChange={(e) => setNumRounds(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
               <div className="range-row">
                 <div className="range-head">
-                  <label htmlFor={cardsSliderId}>Number of Cards</label>
-                  <span className="mono">{numCards}</span>
+                  <label htmlFor={timeSliderId}>Time to Answer</label>
+                  <span className="mono">{timeToAnswer}s</span>
                 </div>
                 <input
-                  id={cardsSliderId}
+                  id={timeSliderId}
                   type="range"
-                  min={2}
-                  max={6}
-                  disabled={locked}
-                  value={numCards}
-                  onChange={(e) => setNumCards(Number(e.target.value))}
+                  min={10}
+                  max={90}
+                  value={timeToAnswer}
+                  onChange={(e) => setTimeToAnswer(Number(e.target.value))}
                 />
               </div>
 
-              <div className="range-row">
-                <div className="range-head">
-                  <label htmlFor={roundsSliderId}>Number of Rounds</label>
-                  <span className="mono">{numRounds}</span>
+              <div className="range-pair">
+                <div className="range-row">
+                  <div className="range-head">
+                    <label htmlFor={minSpreadSliderId}>Min Spread</label>
+                    <span className="mono">{minSpread}</span>
+                  </div>
+                  <input
+                    id={minSpreadSliderId}
+                    type="range"
+                    min={1}
+                    max={10}
+                    value={minSpread}
+                    onChange={(e) => {
+                      const nextMin = Number(e.target.value);
+                      setMinSpread(nextMin);
+                      if (maxSpread < nextMin) setMaxSpread(nextMin);
+                    }}
+                  />
                 </div>
-                <input
-                  id={roundsSliderId}
-                  type="range"
-                  min={1}
-                  max={10}
-                  disabled={locked}
-                  value={numRounds}
-                  onChange={(e) => setNumRounds(Number(e.target.value))}
-                />
-              </div>
-            </div>
 
-            <div className="range-row">
-              <div className="range-head">
-                <label htmlFor={timeSliderId}>Time to Answer</label>
-                <span className="mono">{timeToAnswer}s</span>
-              </div>
-              <input
-                id={timeSliderId}
-                type="range"
-                min={10}
-                max={90}
-                disabled={locked}
-                value={timeToAnswer}
-                onChange={(e) => setTimeToAnswer(Number(e.target.value))}
-              />
-            </div>
-
-            <div className="range-pair">
-              <div className="range-row">
-                <div className="range-head">
-                  <label htmlFor={minSpreadSliderId}>Min Spread</label>
-                  <span className="mono">{minSpread}</span>
+                <div className="range-row">
+                  <div className="range-head">
+                    <label htmlFor={maxSpreadSliderId}>Max Spread</label>
+                    <span className="mono">{maxSpread}</span>
+                  </div>
+                  <input
+                    id={maxSpreadSliderId}
+                    type="range"
+                    min={1}
+                    max={10}
+                    value={maxSpread}
+                    onChange={(e) => {
+                      const nextMax = Number(e.target.value);
+                      setMaxSpread(Math.max(minSpread, nextMax));
+                    }}
+                  />
                 </div>
-                <input
-                  id={minSpreadSliderId}
-                  type="range"
-                  min={1}
-                  max={10}
-                  disabled={locked}
-                  value={minSpread}
-                  onChange={(e) => {
-                    const nextMin = Number(e.target.value);
-                    setMinSpread(nextMin);
-                    if (maxSpread < nextMin) setMaxSpread(nextMin);
+              </div>
+
+              <div className="badge-row">
+                <label
+                  htmlFor={showBalId}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    cursor: "pointer",
                   }}
-                />
-              </div>
+                >
+                  <input
+                    id={showBalId}
+                    type="checkbox"
+                    checked={showBalance}
+                    onChange={(e) => setShowBalance(e.target.checked)}
+                  />
+                  <span>Show balance</span>
+                </label>
 
-              <div className="range-row">
-                <div className="range-head">
-                  <label htmlFor={maxSpreadSliderId}>Max Spread</label>
-                  <span className="mono">{maxSpread}</span>
-                </div>
-                <input
-                  id={maxSpreadSliderId}
-                  type="range"
-                  min={1}
-                  max={10}
-                  disabled={locked}
-                  value={maxSpread}
-                  onChange={(e) => {
-                    const nextMax = Number(e.target.value);
-                    setMaxSpread(Math.max(minSpread, nextMax));
+                <label
+                  htmlFor={eventsCheckId}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    cursor: "pointer",
                   }}
-                />
+                >
+                  <input
+                    id={eventsCheckId}
+                    type="checkbox"
+                    checked={marketEvents}
+                    onChange={(e) => setMarketEvents(e.target.checked)}
+                  />
+                  <span>Enable market events</span>
+                </label>
               </div>
             </div>
-
-            <div className="badge-row">
-              <label
-                htmlFor={showBalId}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  cursor: locked ? "not-allowed" : "pointer",
-                }}
-              >
-                <input
-                  id={showBalId}
-                  type="checkbox"
-                  disabled={locked}
-                  checked={showBalance}
-                  onChange={(e) => setShowBalance(e.target.checked)}
-                />
-                <span>Show balance</span>
-              </label>
-
-              <label
-                htmlFor={eventsCheckId}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  cursor: locked ? "not-allowed" : "pointer",
-                }}
-              >
-                <input
-                  id={eventsCheckId}
-                  type="checkbox"
-                  disabled={locked}
-                  checked={marketEvents}
-                  onChange={(e) => setMarketEvents(e.target.checked)}
-                />
-                <span>Enable market events</span>
-              </label>
-            </div>
-          </div>
+          )}
 
           <div>
             <button
@@ -1073,30 +1074,30 @@ export function TradingGame({
           </div>
         </section>
 
-        <aside className="workbench-sidebar stack-lg">
+        <aside className="workbench-sidebar stack-md">
           <section className="panel" aria-labelledby={`${uid}-stats-h`}>
-            <h3 id={`${uid}-stats-h`} className="section-title">
+            <h3 id={`${uid}-stats-h`} className="section-title" style={{ marginBlockEnd: "0.5rem" }}>
               Statistics
             </h3>
-            <div className="hud-strip" style={{ marginBlockStart: "0.75rem" }}>
-              <div className="hud-metric">
-                <span className="hud-label">Sessions</span>
-                <span className="hud-value">{stats.sessions}</span>
+            <div className="kpi-strip kpi-strip-inline kpi-strip-3">
+              <div className="kpi-cell">
+                <span className="kpi-label">Sessions</span>
+                <span className="kpi-value">{stats.sessions}</span>
               </div>
-              <div className="hud-metric">
-                <span className="hud-label">Best</span>
+              <div className="kpi-cell">
+                <span className="kpi-label">Best</span>
                 <span
-                  className={`hud-value pnl-text ${pnlToneClass(stats.bestPnl)}`}
+                  className={`kpi-value pnl-text ${pnlToneClass(stats.bestPnl)}`}
                 >
                   {stats.bestPnl === null
                     ? "--"
                     : `${fmtPts(stats.bestPnl, { sign: true })} pts`}
                 </span>
               </div>
-              <div className="hud-metric">
-                <span className="hud-label">Latest</span>
+              <div className="kpi-cell">
+                <span className="kpi-label">Latest</span>
                 <span
-                  className={`hud-value pnl-text ${pnlToneClass(stats.latestPnl)}`}
+                  className={`kpi-value pnl-text ${pnlToneClass(stats.latestPnl)}`}
                 >
                   {stats.latestPnl === null
                     ? "--"
@@ -1106,24 +1107,29 @@ export function TradingGame({
             </div>
           </section>
 
-          <section className="panel stack-lg" aria-labelledby={`${uid}-how-h`}>
-            <h3 id={`${uid}-how-h`} className="section-title">
-              How to Play
-            </h3>
-            <p className="hint">
-              Card values run 2–14 (J=11, Q=12, K=13, A=14). Each round deals a
-              hand with at least one hidden card.
-            </p>
-            <p className="hint">
-              <strong>Rotational:</strong> the market maker rotates across all 4
-              players. <strong>Open Outcry:</strong> everyone races to submit a
-              valid quote first.
-            </p>
-            <p className="hint">
-              Buys cannot exceed your budget; short sells must cover the
-              worst-case realization of remaining hidden cards.
-            </p>
-          </section>
+          <details className="disclosure-panel">
+            <summary>
+              <span id={`${uid}-how-h`}>How to Play</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </summary>
+            <div className="disclosure-body">
+              <p className="hint">
+                Card values run 2–14 (J=11, Q=12, K=13, A=14). Each round deals a
+                hand with at least one hidden card.
+              </p>
+              <p className="hint">
+                <strong>Rotational:</strong> the market maker rotates across all 4
+                players. <strong>Open Outcry:</strong> everyone races to submit a
+                valid quote first.
+              </p>
+              <p className="hint">
+                Buys cannot exceed your budget; short sells must cover the
+                worst-case realization of remaining hidden cards.
+              </p>
+            </div>
+          </details>
         </aside>
       </div>
     );

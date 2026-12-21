@@ -197,7 +197,8 @@ async function main() {
         fullPage: true,
       });
 
-      // Enable negative subtraction to verify iPhone ± sign button, then run drill
+      // Enable negative subtraction (inside Customize Drill disclosure) to verify iPhone ± sign button, then run drill
+      await iphonePage.locator("summary", { hasText: "Customize Drill" }).tap();
       await iphonePage
         .getByLabel(/Allow negative subtraction results/i)
         .check();
@@ -369,7 +370,7 @@ async function main() {
         .getByRole("heading", { name: "Trading Games Suite" })
         .waitFor();
       assert.equal(
-        await iphonePage.locator('[role="tablist"] [role="tab"]').count(),
+        await iphonePage.locator('main [role="tablist"] [role="tab"]').count(),
         3,
       );
       await assertNoHorizontalOverflow(iphonePage, "iPhone Games Hub");
@@ -405,6 +406,7 @@ async function main() {
       await iphonePage
         .getByRole("heading", { name: "Two-Way Market" })
         .waitFor();
+      await iphonePage.getByLabel("Custom").check();
       await iphonePage.getByLabel("Number of Rounds").fill("3");
       await iphonePage.getByRole("button", { name: /Start Game/i }).tap();
       await iphonePage.getByText("Round 1 of 3").waitFor();
@@ -520,15 +522,22 @@ async function main() {
         ),
       );
 
-      // Open Settings dialog, toggle Dark Mode, and test backdrop light-dismiss
+      // Open Settings dialog (4 tabs), toggle Dark Mode, verify tabs, and test backdrop light-dismiss
       await pcPage.getByRole("button", { name: "Settings" }).click();
       await pcPage
-        .getByRole("heading", { name: "DeskMath Settings & Google Cloud AI" })
+        .getByRole("heading", { name: "Settings" })
         .waitFor();
       await pcPage.getByLabel("Dark").check();
       await pcPage.screenshot({
         path: path.join(SHOTS_DIR, "pc_02_settings_dark.png"),
       });
+      await pcPage.getByRole("tab", { name: "Voice" }).click();
+      await pcPage.getByLabel(/Voice Speech Rate/i).waitFor();
+      await pcPage.getByRole("tab", { name: "AI Coach" }).click();
+      await pcPage.getByLabel("Active Coach Mode").waitFor();
+      await pcPage.getByRole("tab", { name: "Data" }).click();
+      await pcPage.getByText("Export JSON Backup").waitFor();
+      await pcPage.getByRole("tab", { name: "General" }).click();
 
       // Click outside dialog rect (top-left corner x=10, y=10) to verify light-dismiss!
       await pcPage.mouse.click(10, 10);
@@ -542,7 +551,8 @@ async function main() {
         fullPage: true,
       });
 
-      // Test Targeted Drill selection, keystroke reject/auto-submit feedback, and Think/Type debrief
+      // Open Targeted Skill Drills disclosure, test Targeted Drill selection, keystroke reject/auto-submit feedback, and Think/Type debrief
+      await pcPage.locator("summary", { hasText: "Targeted Skill Drills" }).click();
       const sqCard = pcPage.getByRole("button", {
         name: /Squares & Difference of Squares/i,
       });
@@ -575,8 +585,8 @@ async function main() {
       await pcPage.getByText("Think / Type Split").waitFor();
       await pcPage.getByRole("button", { name: "Back to Setup" }).click();
 
-      // Test Setup Tabs (OT Exam Simulators, Quant Interview Tracks, Spaced Review)
-      const classicTab = pcPage.getByRole("tab", { name: /Arithmetic & Targeted/i });
+      // Test Setup Tabs (OT Exams, Quant Tracks, Spaced Review)
+      const classicTab = pcPage.getByRole("tab", { name: /^Arithmetic$/i });
       await classicTab.focus();
       await pcPage.keyboard.press("ArrowRight");
       await pcPage.getByRole("button", { name: /Optiver 80-in-8 Mini/i }).click();
@@ -592,7 +602,7 @@ async function main() {
       await pcPage.locator("progress.benchmark-progress").waitFor();
       await pcPage.getByRole("button", { name: "Back to Setup" }).click();
 
-      await pcPage.getByRole("tab", { name: /Quant Interview Tracks/i }).click();
+      await pcPage.getByRole("tab", { name: /^Quant Tracks$/i }).click();
       await pcPage.getByRole("button", { name: /Options & Desk Quick Math/i }).waitFor();
       await assertNoHorizontalOverflow(pcPage, "PC Quant Interview Tracks");
 
@@ -607,6 +617,7 @@ async function main() {
         .waitFor();
       await assertNoHorizontalOverflow(pcPage, "PC Probability & EV Setup");
 
+      await probPanel.locator("summary", { hasText: "Drill Options" }).click();
       await probPanel.getByLabel("4-Choice Trap MCQ").check();
       await probPanel
         .getByRole("button", { name: /Quick Prob & EV Sprint/i })
@@ -624,6 +635,7 @@ async function main() {
       await pcPage.getByRole("button", { name: "Back to Setup" }).click();
 
       await pcPage.getByRole("tab", { name: "Probability & EV" }).click();
+      await probPanel.locator("summary", { hasText: "Drill Options" }).click();
       await probPanel.getByLabel("Type Fraction / Decimal").check();
       await probPanel
         .getByRole("button", { name: /Dice, Coins & At-Least-One/i })
@@ -656,7 +668,7 @@ async function main() {
 
       await pcPage.getByRole("tab", { name: /Spaced Review/i }).click();
       await pcPage.getByText("Due Now").waitFor();
-      await pcPage.getByRole("tab", { name: /Arithmetic & Targeted/i }).click();
+      await pcPage.getByRole("tab", { name: /^Arithmetic$/i }).click();
       await pcPage.getByRole("button", { name: /Desk Pro/i }).click();
 
       // Test Voice: Audio + Keys mode + Peek

@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Award, CheckCircle2, Clock, Lock, Zap } from "lucide-react";
+import { Award, CheckCircle2, ChevronDown, Clock, Lock, Zap } from "lucide-react";
 import {
   createBasket,
   round2,
@@ -69,7 +69,7 @@ export function EtfArbitrageGame({
 
   const [screen, setScreen] = useState<Screen>("setup");
   const [difficultyKey, setDifficultyKey] =
-    useState<EtfDifficultyKey>("custom");
+    useState<EtfDifficultyKey>("medium");
   const [customRounds, setCustomRounds] = useState(6);
   const [customTime, setCustomTime] = useState(20);
   const [customEvents, setCustomEvents] = useState(false);
@@ -426,7 +426,7 @@ export function EtfArbitrageGame({
           </fieldset>
 
           {difficultyKey === "custom" && (
-            <div className="panel-subtle stack-lg">
+            <div className="divider-top stack-md">
               <div className="range-row">
                 <div className="range-head">
                   <label htmlFor={roundsSliderId}>Number of Rounds</label>
@@ -488,28 +488,28 @@ export function EtfArbitrageGame({
           </div>
         </section>
 
-        <aside className="workbench-sidebar stack-lg">
+        <aside className="workbench-sidebar stack-md">
           <section className="panel" aria-labelledby={`${uid}-stats-h`}>
-            <h3 id={`${uid}-stats-h`} className="section-title">
+            <h3 id={`${uid}-stats-h`} className="section-title" style={{ marginBlockEnd: "0.5rem" }}>
               Statistics
             </h3>
-            <div className="hud-strip" style={{ marginBlockStart: "0.75rem" }}>
-              <div className="hud-metric">
-                <span className="hud-label">Sessions</span>
-                <span className="hud-value">{stats.sessions}</span>
+            <div className="kpi-strip kpi-strip-inline kpi-strip-3">
+              <div className="kpi-cell">
+                <span className="kpi-label">Sessions</span>
+                <span className="kpi-value">{stats.sessions}</span>
               </div>
-              <div className="hud-metric">
-                <span className="hud-label">Best</span>
+              <div className="kpi-cell">
+                <span className="kpi-label">Best</span>
                 <span
-                  className={`hud-value pnl-text ${pnlToneClass(stats.bestPnl)}`}
+                  className={`kpi-value pnl-text ${pnlToneClass(stats.bestPnl)}`}
                 >
                   {fmtUsd(stats.bestPnl, { sign: true })}
                 </span>
               </div>
-              <div className="hud-metric">
-                <span className="hud-label">Latest</span>
+              <div className="kpi-cell">
+                <span className="kpi-label">Latest</span>
                 <span
-                  className={`hud-value pnl-text ${pnlToneClass(stats.latestPnl)}`}
+                  className={`kpi-value pnl-text ${pnlToneClass(stats.latestPnl)}`}
                 >
                   {fmtUsd(stats.latestPnl, { sign: true })}
                 </span>
@@ -517,77 +517,80 @@ export function EtfArbitrageGame({
             </div>
           </section>
 
-          <section className="panel stack-lg" aria-labelledby={`${uid}-how-h`}>
-            <div>
-              <h3 id={`${uid}-how-h`} className="section-title">
-                How to Play
-              </h3>
-              <p className="section-sub">
+          <details className="disclosure-panel">
+            <summary>
+              <span id={`${uid}-how-h`}>How to Play</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </summary>
+            <div className="disclosure-body">
+              <p className="section-sub" style={{ margin: 0 }}>
                 NAV is the weighted sum of basket constituents. Trade when the
                 ETF ask is well below NAV or bid is well above NAV to clear the
                 $10 flat fee.
               </p>
-            </div>
 
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby={`${uid}-ex-cap`}
-              className="table-wrapper scroller"
-            >
-              <table className="data-table">
-                <caption id={`${uid}-ex-cap`}>Worked NAV Example ($237.50)</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Ticker</th>
-                    <th scope="col">Weight</th>
-                    <th scope="col">Price</th>
-                    <th scope="col">W×P</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th scope="row" className="mono">
-                      AAPL
-                    </th>
-                    <td className="mono">0.25</td>
-                    <td className="mono">$200.00</td>
-                    <td className="mono">$50.00</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" className="mono">
-                      MSFT
-                    </th>
-                    <td className="mono">0.25</td>
-                    <td className="mono">$400.00</td>
-                    <td className="mono">$100.00</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" className="mono">
-                      GOOGL
-                    </th>
-                    <td className="mono">0.25</td>
-                    <td className="mono">$150.00</td>
-                    <td className="mono">$37.50</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" className="mono">
-                      AMZN
-                    </th>
-                    <td className="mono">0.25</td>
-                    <td className="mono">$200.00</td>
-                    <td className="mono">$50.00</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby={`${uid}-ex-cap`}
+                className="table-wrapper scroller"
+              >
+                <table className="data-table">
+                  <caption id={`${uid}-ex-cap`}>Worked NAV Example ($237.50)</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Ticker</th>
+                      <th scope="col">Weight</th>
+                      <th scope="col">Price</th>
+                      <th scope="col">W×P</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row" className="mono">
+                        AAPL
+                      </th>
+                      <td className="mono">0.25</td>
+                      <td className="mono">$200.00</td>
+                      <td className="mono">$50.00</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" className="mono">
+                        MSFT
+                      </th>
+                      <td className="mono">0.25</td>
+                      <td className="mono">$400.00</td>
+                      <td className="mono">$100.00</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" className="mono">
+                        GOOGL
+                      </th>
+                      <td className="mono">0.25</td>
+                      <td className="mono">$150.00</td>
+                      <td className="mono">$37.50</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" className="mono">
+                        AMZN
+                      </th>
+                      <td className="mono">0.25</td>
+                      <td className="mono">$200.00</td>
+                      <td className="mono">$50.00</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
-            <p className="hint">
-              Example: ETF bid $233.20 / ask $233.40 vs NAV $237.50 → buy 10
-              units @ $233.40 = +$41.00 gross − $10 fee = +$31.00 (+20% speed
-              bonus = +$37.20 if fastest).
-            </p>
-          </section>
+              <p className="hint">
+                Example: ETF bid $233.20 / ask $233.40 vs NAV $237.50 → buy 10
+                units @ $233.40 = +$41.00 gross − $10 fee = +$31.00 (+20% speed
+                bonus = +$37.20 if fastest).
+              </p>
+            </div>
+          </details>
         </aside>
       </div>
     );

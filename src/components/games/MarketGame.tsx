@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AlertTriangle, Zap } from "lucide-react";
+import { AlertTriangle, ChevronDown, Zap } from "lucide-react";
 import { attachValidationSync } from "@/lib/client/validation";
 import {
   DIFF_PRESETS,
@@ -110,10 +110,10 @@ export function MarketGame({
   const [gameId, setGameId] = useState<MarketGameId>("cards");
   const [mode, setMode] = useState<MarketMode>("taking");
   const [difficultyKey, setDifficultyKey] =
-    useState<MarketDifficultyKey>("custom");
-  const [numUnits, setNumUnits] = useState(4);
-  const [numRounds, setNumRounds] = useState(6);
-  const [timeLimit, setTimeLimit] = useState(0);
+    useState<MarketDifficultyKey>("medium");
+  const [numUnits, setNumUnits] = useState(DIFF_PRESETS.medium.cards);
+  const [numRounds, setNumRounds] = useState(DIFF_PRESETS.medium.rounds);
+  const [timeLimit, setTimeLimit] = useState(DIFF_PRESETS.medium.time);
   const [showBalance, setShowBalance] = useState(true);
   const [marketEvents, setMarketEvents] = useState(false);
 
@@ -169,10 +169,10 @@ export function MarketGame({
   const initialConfig: ActiveMarketConfig = {
     gameId: "cards",
     mode: "taking",
-    difficultyKey: "custom",
-    numUnits: 4,
-    numRounds: 6,
-    timeLimit: 0,
+    difficultyKey: "medium",
+    numUnits: DIFF_PRESETS.medium.cards,
+    numRounds: DIFF_PRESETS.medium.rounds,
+    timeLimit: DIFF_PRESETS.medium.time,
     showBalance: true,
     marketEvents: false,
   };
@@ -825,106 +825,168 @@ export function MarketGame({
                 </div>
               ))}
             </div>
+            {difficultyKey !== "custom" && (
+              <p className="hint" style={{ marginBlockStart: "0.45rem" }}>
+                {numUnits} {activeRandomizer.unitLabel.toLowerCase()} · {numRounds} rounds ·{" "}
+                {timeLimit === 0 ? "No timer" : `${timeLimit}s / round`}
+              </p>
+            )}
           </fieldset>
 
-          <div className="panel-subtle stack-lg">
-            <div className="range-row">
-              <div className="range-head">
-                <label htmlFor={unitsSliderId}>
-                  Number of {activeRandomizer.unitLabel}
+          {difficultyKey === "custom" ? (
+            <div className="divider-top stack-md">
+              <div className="range-row">
+                <div className="range-head">
+                  <label htmlFor={unitsSliderId}>
+                    Number of {activeRandomizer.unitLabel}
+                  </label>
+                  <span className="mono">{numUnits}</span>
+                </div>
+                <input
+                  id={unitsSliderId}
+                  type="range"
+                  min={activeRandomizer.minUnits}
+                  max={activeRandomizer.maxUnits}
+                  value={numUnits}
+                  onChange={(e) => {
+                    setNumUnits(Number(e.target.value));
+                    setDifficultyKey("custom");
+                  }}
+                />
+              </div>
+
+              <div className="range-row">
+                <div className="range-head">
+                  <label htmlFor={roundsSliderId}>Number of Rounds</label>
+                  <span className="mono">{numRounds}</span>
+                </div>
+                <input
+                  id={roundsSliderId}
+                  type="range"
+                  min={3}
+                  max={12}
+                  value={numRounds}
+                  onChange={(e) => {
+                    setNumRounds(Number(e.target.value));
+                    setDifficultyKey("custom");
+                  }}
+                />
+              </div>
+
+              <div className="range-row">
+                <div className="range-head">
+                  <label htmlFor={timeSliderId}>Time to Answer</label>
+                  <span className="mono">
+                    {timeLimit === 0 ? "No limit" : `${timeLimit}s`}
+                  </span>
+                </div>
+                <input
+                  id={timeSliderId}
+                  type="range"
+                  min={0}
+                  max={60}
+                  step={5}
+                  value={timeLimit}
+                  onChange={(e) => {
+                    setTimeLimit(Number(e.target.value));
+                    setDifficultyKey("custom");
+                  }}
+                />
+              </div>
+
+              <div className="badge-row">
+                <label
+                  htmlFor={showBalId}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    id={showBalId}
+                    type="checkbox"
+                    checked={showBalance}
+                    onChange={(e) => setShowBalance(e.target.checked)}
+                  />
+                  <span>Show balance</span>
                 </label>
-                <span className="mono">{numUnits}</span>
-              </div>
-              <input
-                id={unitsSliderId}
-                type="range"
-                min={activeRandomizer.minUnits}
-                max={activeRandomizer.maxUnits}
-                value={numUnits}
-                onChange={(e) => {
-                  setNumUnits(Number(e.target.value));
-                  setDifficultyKey("custom");
-                }}
-              />
-            </div>
 
-            <div className="range-row">
-              <div className="range-head">
-                <label htmlFor={roundsSliderId}>Number of Rounds</label>
-                <span className="mono">{numRounds}</span>
+                <label
+                  htmlFor={eventsId}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    id={eventsId}
+                    type="checkbox"
+                    checked={marketEvents}
+                    onChange={(e) => setMarketEvents(e.target.checked)}
+                  />
+                  <span>Enable market events</span>
+                </label>
               </div>
-              <input
-                id={roundsSliderId}
-                type="range"
-                min={3}
-                max={12}
-                value={numRounds}
-                onChange={(e) => {
-                  setNumRounds(Number(e.target.value));
-                  setDifficultyKey("custom");
-                }}
-              />
             </div>
-
-            <div className="range-row">
-              <div className="range-head">
-                <label htmlFor={timeSliderId}>Time to Answer</label>
-                <span className="mono">
-                  {timeLimit === 0 ? "No limit" : `${timeLimit}s`}
+          ) : (
+            <details className="disclosure-panel">
+              <summary>
+                <span>More Options</span>
+                <span className="disclosure-meta">
+                  <span>
+                    {showBalance ? "Balance On" : "Balance Hidden"}
+                    {marketEvents ? " · Events On" : ""}
+                  </span>
+                  <span className="disclosure-chevron" aria-hidden="true">
+                    <ChevronDown size={16} />
+                  </span>
                 </span>
+              </summary>
+              <div className="disclosure-body">
+                <div className="badge-row">
+                  <label
+                    htmlFor={showBalId}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      id={showBalId}
+                      type="checkbox"
+                      checked={showBalance}
+                      onChange={(e) => setShowBalance(e.target.checked)}
+                    />
+                    <span>Show balance</span>
+                  </label>
+
+                  <label
+                    htmlFor={eventsId}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      id={eventsId}
+                      type="checkbox"
+                      checked={marketEvents}
+                      onChange={(e) => setMarketEvents(e.target.checked)}
+                    />
+                    <span>Enable market events</span>
+                  </label>
+                </div>
               </div>
-              <input
-                id={timeSliderId}
-                type="range"
-                min={0}
-                max={60}
-                step={5}
-                value={timeLimit}
-                onChange={(e) => {
-                  setTimeLimit(Number(e.target.value));
-                  setDifficultyKey("custom");
-                }}
-              />
-            </div>
-
-            <div className="badge-row">
-              <label
-                htmlFor={showBalId}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  id={showBalId}
-                  type="checkbox"
-                  checked={showBalance}
-                  onChange={(e) => setShowBalance(e.target.checked)}
-                />
-                <span>Show balance</span>
-              </label>
-
-              <label
-                htmlFor={eventsId}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  id={eventsId}
-                  type="checkbox"
-                  checked={marketEvents}
-                  onChange={(e) => setMarketEvents(e.target.checked)}
-                />
-                <span>Enable market events</span>
-              </label>
-            </div>
-          </div>
+            </details>
+          )}
 
           <div>
             <button
@@ -937,30 +999,30 @@ export function MarketGame({
           </div>
         </section>
 
-        <aside className="workbench-sidebar stack-lg">
+        <aside className="workbench-sidebar stack-md">
           <section className="panel" aria-labelledby={`${uid}-stats-h`}>
-            <h3 id={`${uid}-stats-h`} className="section-title">
+            <h3 id={`${uid}-stats-h`} className="section-title" style={{ marginBlockEnd: "0.5rem" }}>
               Statistics
             </h3>
-            <div className="hud-strip" style={{ marginBlockStart: "0.75rem" }}>
-              <div className="hud-metric">
-                <span className="hud-label">Sessions</span>
-                <span className="hud-value">{stats.sessions}</span>
+            <div className="kpi-strip kpi-strip-inline kpi-strip-3">
+              <div className="kpi-cell">
+                <span className="kpi-label">Sessions</span>
+                <span className="kpi-value">{stats.sessions}</span>
               </div>
-              <div className="hud-metric">
-                <span className="hud-label">Best</span>
+              <div className="kpi-cell">
+                <span className="kpi-label">Best</span>
                 <span
-                  className={`hud-value pnl-text ${pnlToneClass(stats.bestPnl)}`}
+                  className={`kpi-value pnl-text ${pnlToneClass(stats.bestPnl)}`}
                 >
                   {stats.bestPnl === null
                     ? "--"
                     : `${fmtPts(stats.bestPnl, { sign: true })} pts`}
                 </span>
               </div>
-              <div className="hud-metric">
-                <span className="hud-label">Latest</span>
+              <div className="kpi-cell">
+                <span className="kpi-label">Latest</span>
                 <span
-                  className={`hud-value pnl-text ${pnlToneClass(stats.latestPnl)}`}
+                  className={`kpi-value pnl-text ${pnlToneClass(stats.latestPnl)}`}
                 >
                   {stats.latestPnl === null
                     ? "--"
@@ -970,30 +1032,41 @@ export function MarketGame({
             </div>
           </section>
 
-          <section className="panel stack-lg" aria-labelledby={`${uid}-ev-h`}>
-            <h3 id={`${uid}-ev-h`} className="section-title">
-              EV Reference &amp; Mode
-            </h3>
-            <div className="stack-lg" style={{ gap: "0.55rem" }}>
-              <div className="panel-subtle">
-                <strong>Cards:</strong> values 2–14 (J=11, Q=12, K=13, A=14),{" "}
-                <span className="mono">EV = 8</span>
+          <details className="disclosure-panel">
+            <summary>
+              <span id={`${uid}-ev-h`}>How to Play &amp; EV Reference</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </summary>
+            <div className="disclosure-body">
+              <div className="flat-list">
+                <div className="flat-row">
+                  <span>
+                    <strong>Cards:</strong> values 2–14 (J=11, Q=12, K=13, A=14),{" "}
+                    <span className="mono">EV = 8</span>
+                  </span>
+                </div>
+                <div className="flat-row">
+                  <span>
+                    <strong>Coin Flips:</strong> Heads = 1, Tails = 0,{" "}
+                    <span className="mono">EV = 0.5</span>
+                  </span>
+                </div>
+                <div className="flat-row">
+                  <span>
+                    <strong>Dice:</strong> pips 1–6,{" "}
+                    <span className="mono">EV = 3.5</span>
+                  </span>
+                </div>
               </div>
-              <div className="panel-subtle">
-                <strong>Coin Flips:</strong> Heads = 1, Tails = 0,{" "}
-                <span className="mono">EV = 0.5</span>
-              </div>
-              <div className="panel-subtle">
-                <strong>Dice:</strong> pips 1–6,{" "}
-                <span className="mono">EV = 3.5</span>
-              </div>
+              <p className="hint">
+                {mode === "taking"
+                  ? "Market Taking: compare visible + hidden EV against the maker's quote, trade or skip, then compute exact realized P&L."
+                  : "Market Making: quote a tight two-way bid/ask around fair value and shade your market after fills."}
+              </p>
             </div>
-            <p className="hint">
-              {mode === "taking"
-                ? "Market Taking: compare visible + hidden EV against the maker's quote, trade or skip, then compute exact realized P&L."
-                : "Market Making: quote a tight two-way bid/ask around fair value and shade your market after fills."}
-            </p>
-          </section>
+          </details>
         </aside>
       </div>
     );

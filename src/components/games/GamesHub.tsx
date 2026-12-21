@@ -178,10 +178,9 @@ export function GamesHub({
     <div className="stack-lg">
       <div className="games-hub-header">
         <div>
-          <h2 className="section-title">Trading Games Suite</h2>
-          <p className="section-sub">
-            Applied EV estimation, ETF basket arbitrage, and market-making
-            simulations with persistent DeskMath telemetry.
+          <h2 className="view-title">Trading Games Suite</h2>
+          <p className="view-sub">
+            ETF arbitrage, two-way markets, and pit trading simulations.
           </p>
         </div>
 

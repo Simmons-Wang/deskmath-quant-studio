@@ -15,6 +15,7 @@ import {
 import {
   analyzeProblemTrick,
   ERROR_CATEGORY_LABEL,
+  formatPatternLabel,
   formatProblemDisplay,
   generateSimilarProblem,
   OP_LABEL,
@@ -260,8 +261,7 @@ export function MistakesWorkbench({
               Mistake &amp; Slow-Solve Review
             </h2>
             <p className="section-sub">
-              Inspect any flagged attempt for left-to-right mental decomposition,
-              reflection notes, or sibling practice.
+              Select an attempt for decomposition, reflection notes, or sibling practice.
             </p>
           </div>
           <div className="toolbar">
@@ -285,16 +285,8 @@ export function MistakesWorkbench({
           </div>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.65rem",
-            marginBlockEnd: "0.95rem",
-            alignItems: "end",
-          }}
-        >
-          <div className="field" style={{ flex: "1 1 170px" }}>
+        <div className="filter-bar">
+          <div className="field">
             <label htmlFor="filter-issue">Issue Type</label>
             <select
               id="filter-issue"
@@ -312,7 +304,7 @@ export function MistakesWorkbench({
             </select>
           </div>
 
-          <div className="field" style={{ flex: "1 1 145px" }}>
+          <div className="field">
             <label htmlFor="filter-op">Operation</label>
             <select
               id="filter-op"
@@ -328,7 +320,7 @@ export function MistakesWorkbench({
             </select>
           </div>
 
-          <div className="field" style={{ flex: "1 1 145px" }}>
+          <div className="field">
             <label htmlFor="filter-mode">Mode</label>
             <select
               id="filter-mode"
@@ -366,7 +358,7 @@ export function MistakesWorkbench({
           className="table-wrapper responsive-mistakes-table scroller"
         >
           <table
-            className="data-table"
+            className="data-table mistakes-table"
             style={
               {
                 "--label-1": '"Problem"',
@@ -585,7 +577,7 @@ export function MistakesWorkbench({
                 {OP_LABEL[selectedAttempt.op]} ·{" "}
                 {selectedAttempt.mode.replace("_", " ")} ·{" "}
                 {(selectedAttempt.reactionMs / 1000).toFixed(2)}s ·{" "}
-                <code className="inline-code">{selectedAttempt.patternTag}</code>
+                {formatPatternLabel(selectedAttempt.patternTag)}
               </p>
             </div>
 
@@ -633,7 +625,7 @@ export function MistakesWorkbench({
               </div>
             )}
 
-            <div className="panel-subtle stack-lg" style={{ gap: "0.45rem" }}>
+            <div className="divider-top stack-sm">
               {selectedAttempt.promptText ? (
                 <>
                   <strong style={{ fontSize: "0.9rem" }}>
@@ -669,10 +661,7 @@ export function MistakesWorkbench({
             </div>
 
             {practiceProb && (
-              <div
-                className="panel-subtle"
-                style={{ borderColor: "var(--accent)" }}
-              >
+              <div className="divider-top">
                 {practiceProb.promptContext && (
                   <p className="hint" style={{ marginBlockEnd: "0.35rem" }}>
                     {practiceProb.promptContext}
@@ -752,7 +741,7 @@ export function MistakesWorkbench({
               </div>
             )}
 
-            <form onSubmit={saveNote} className="stack-lg" style={{ gap: "0.5rem" }}>
+            <form onSubmit={saveNote} className="divider-top stack-sm">
               <div className="field">
                 <label htmlFor="mistake-note">Trader Reflection Note</label>
                 <input

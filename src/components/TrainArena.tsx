@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
   Clock,
   Eye,
   EyeOff,
@@ -137,11 +138,11 @@ type TargetFilter = "all" | "speed" | "accuracy" | "voice";
 type SetupTabId = "classic" | "ot_exams" | "quant_tracks" | "prob_ev" | "spaced";
 
 const SETUP_TABS: Array<{ id: SetupTabId; label: string }> = [
-  { id: "classic", label: "Arithmetic & Targeted" },
-  { id: "ot_exams", label: "OT Exam Simulators" },
-  { id: "quant_tracks", label: "Quant Interview Tracks" },
+  { id: "classic", label: "Arithmetic" },
+  { id: "ot_exams", label: "OT Exams" },
+  { id: "quant_tracks", label: "Quant Tracks" },
   { id: "prob_ev", label: "Probability & EV" },
-  { id: "spaced", label: "Spaced Review (SM-2)" },
+  { id: "spaced", label: "Spaced Review" },
 ];
 
 export function TrainArena({
@@ -2303,16 +2304,16 @@ export function TrainArena({
             </div>
           </div>
 
-          <div className="hud-strip">
+          <div className="kpi-strip">
             {computedNetScore !== null && (
-              <div className="hud-metric">
-                <span className="hud-label">Net Score</span>
-                <span className="hud-value tabular">
+              <div className="kpi-cell">
+                <span className="kpi-label">Net Score</span>
+                <span className="kpi-value">
                   {computedNetScore > 0 ? `+${computedNetScore}` : computedNetScore}
                   {benchmark.passed !== undefined && (
                     <span
                       className={`status-pill ${benchmark.passed ? "is-ok" : "is-err"}`}
-                      style={{ marginInlineStart: "0.45rem", verticalAlign: "middle" }}
+                      style={{ marginInlineStart: "0.4rem", verticalAlign: "middle" }}
                     >
                       {benchmark.passed ? "PASS" : "BELOW CUTOFF"}
                     </span>
@@ -2320,37 +2321,37 @@ export function TrainArena({
                 </span>
               </div>
             )}
-            <div className="hud-metric">
-              <span className="hud-label">Score</span>
-              <span className="hud-value tabular">
+            <div className="kpi-cell">
+              <span className="kpi-label">Score</span>
+              <span className="kpi-value">
                 {correct} / {total}
               </span>
             </div>
-            <div className="hud-metric">
-              <span className="hud-label">Throughput</span>
-              <span className="hud-value tabular">{ppmNumeric} Q/min</span>
+            <div className="kpi-cell">
+              <span className="kpi-label">Throughput</span>
+              <span className="kpi-value">{ppmNumeric} Q/min</span>
             </div>
-            <div className="hud-metric">
-              <span className="hud-label">Accuracy</span>
-              <span className="hud-value tabular">{accuracy}%</span>
+            <div className="kpi-cell">
+              <span className="kpi-label">Accuracy</span>
+              <span className="kpi-value">{accuracy}%</span>
             </div>
-            <div className="hud-metric">
-              <span className="hud-label">Mean / P90 Latency</span>
-              <span className="hud-value tabular">
+            <div className="kpi-cell">
+              <span className="kpi-label">Mean / P90 Latency</span>
+              <span className="kpi-value">
                 {(meanMs / 1000).toFixed(2)}s / {(p90Ms / 1000).toFixed(2)}s
               </span>
             </div>
             {meanThinkMs !== null && meanTypeMs !== null && (
-              <div className="hud-metric">
-                <span className="hud-label">Think / Type Split</span>
-                <span className="hud-value tabular">
+              <div className="kpi-cell">
+                <span className="kpi-label">Think / Type Split</span>
+                <span className="kpi-value">
                   {(meanThinkMs / 1000).toFixed(2)}s / {(meanTypeMs / 1000).toFixed(2)}s
                 </span>
               </div>
             )}
           </div>
 
-          <div className="benchmark-card" style={{ marginBlockStart: "1rem" }}>
+          <div className="divider-top" style={{ marginBlockStart: "1rem", display: "grid", gap: "0.55rem" }}>
             <div
               style={{
                 display: "flex",
@@ -2388,7 +2389,7 @@ export function TrainArena({
           </div>
 
           {fatigue && (
-            <figure className="fatigue-chart-wrap" style={{ margin: "1rem 0 0" }}>
+            <figure className="divider-top" style={{ margin: "1rem 0 0" }}>
               <div
                 style={{
                   display: "flex",
@@ -2396,7 +2397,7 @@ export function TrainArena({
                   alignItems: "center",
                   gap: "0.5rem",
                   flexWrap: "wrap",
-                  marginBlockEnd: "0.5rem",
+                  marginBlockEnd: "0.65rem",
                 }}
               >
                 <strong style={{ fontSize: "0.9rem" }}>
@@ -2416,7 +2417,7 @@ export function TrainArena({
                     <span className="hint mono">
                       {(split.meanMs / 1000).toFixed(2)}s
                     </span>
-                    <span className="mono" style={{ fontSize: "0.78rem", fontWeight: 700 }}>
+                    <span className="mono" style={{ fontSize: "0.8125rem", fontWeight: 600 }}>
                       {split.accuracyPct}%
                     </span>
                     <span className="status-pill is-neutral mono">
@@ -2425,7 +2426,7 @@ export function TrainArena({
                   </div>
                 ))}
               </div>
-              <figcaption className="hint" style={{ marginBlockStart: "0.35rem" }}>
+              <figcaption className="hint" style={{ marginBlockStart: "0.45rem" }}>
                 Compares mean response speed and accuracy per minute across the session.
               </figcaption>
             </figure>
@@ -2440,8 +2441,7 @@ export function TrainArena({
                 {savedAttempts.length ? issues.length : fallbackIssues.length})
               </h3>
               <p className="section-sub">
-                Every wrong, skipped, timed-out, or over-pace problem includes an
-                algorithmic mental shortcut.
+                Every wrong, skipped, timed-out, or over-pace problem includes a mental shortcut.
               </p>
             </div>
           </div>
@@ -2451,11 +2451,11 @@ export function TrainArena({
               <CheckCircle2 size={18} aria-hidden="true" />
               <span>
                 Clean sprint — 100% accurate and every solve inside your{" "}
-                {(config.targetMs / 1000).toFixed(1)}s pace target!
+                {(config.targetMs / 1000).toFixed(1)}s pace target.
               </span>
             </div>
           ) : (
-            <div className="attempt-tape">
+            <div className="flat-list">
               {(savedAttempts.length > 0 ? issues : fallbackIssues).map(
                 (item, idx) => {
                   const isPersisted = "id" in item;
@@ -2491,8 +2491,7 @@ export function TrainArena({
                   return (
                     <div
                       key={isPersisted ? item.id : idx}
-                      className="panel-subtle"
-                      style={{ display: "grid", gap: "0.45rem" }}
+                      className="flat-row"
                     >
                       <div
                         style={{
@@ -2505,7 +2504,7 @@ export function TrainArena({
                       >
                         <span
                           className="mono"
-                          style={{ fontSize: "1.05rem", fontWeight: 700 }}
+                          style={{ fontSize: "1rem", fontWeight: 600 }}
                         >
                           {displayPrompt} → {displayExpected}
                         </span>
@@ -2572,364 +2571,147 @@ export function TrainArena({
   const unreviewedCount = overview?.unreviewedIssuesCount ?? 0;
   const weakPatterns = overview?.weakPatterns ?? [];
 
+  const activeFormatSummary =
+    config.format === "timed"
+      ? `${config.durationSec}s Timed`
+      : config.format === "fixed"
+        ? `${config.questionCount} Questions`
+        : "Endless Flow";
+  const activeModeLabel =
+    config.mode === "visual"
+      ? "Visual"
+      : config.mode === "voice_keys"
+        ? "Audio + Keys"
+        : "Hands-Free";
+  const activePresetLabel = config.targetedDrillLabel
+    ? config.targetedDrillLabel
+    : config.preset !== "custom" && config.preset !== "targeted"
+      ? DRILL_PRESETS[config.preset].name
+      : "Custom Mix";
+  const customizeSummary = [
+    config.operations.map((o) => OP_SYMBOL[o]).join(" "),
+    config.submissionMode === "enter"
+      ? "Enter Key"
+      : config.submissionMode === "length_auto"
+        ? "Auto Length"
+        : "Exact Auto",
+    (config.responseFormat ?? "numeric") === "mcq" ? "MCQ" : "Type Number",
+    config.ranges.sub.allowNegative ? "Negatives On" : null,
+    perQuestionTimeoutSec > 0 ? `${perQuestionTimeoutSec}s cutoff` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const otOptionsSummary = `${otResponseFormat === "mcq" ? "4-Choice MCQ" : "Numeric"} · ${otStrictMode ? "Strict Mode" : "Live Feedback"}`;
+  const probOptionsSummary = `${probDifficulty === "core" ? "Core" : probDifficulty === "desk" ? "Desk" : "Interview"} · ${probResponseFormat === "mcq" ? "4-Choice MCQ" : "Type Fraction"} · ${probTimedSprint ? "2m Timed" : "Untimed"}${probStrictMode ? " · Strict" : ""}`;
+  const isClassicTargetedActive = Boolean(
+    config.targetedDrillId &&
+      !activeOtMeta &&
+      !activeTrackMeta &&
+      !activeProbMeta &&
+      config.targetedDrillId !== "spaced_review",
+  );
+
   return (
-    <div className="stack-lg">
-      <section className="panel" aria-labelledby="setup-heading">
-        <div className="section-header">
-          <div>
-            <h2 id="setup-heading" className="section-title">
-              Configure Mental Math &amp; Quant Studio
-            </h2>
-            <p className="section-sub">
-              Integer arithmetic, industry OT exams (+1/−1), quant interview tracks, Probability &amp; EV, and SM-2 spaced review.
-            </p>
+    <div className="stack-md">
+      <div className="view-header">
+        <div>
+          <h2 id="setup-heading" className="view-title">
+            Mental Math
+          </h2>
+          <p className="view-sub">
+            {activePresetLabel} · <strong>{activeFormatSummary}</strong> ·{" "}
+            {activeModeLabel} ·{" "}
+            <span className="mono">{(config.targetMs / 1000).toFixed(1)}s</span>{" "}
+            pace
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={config.operations.length === 0}
+          onClick={startSession}
+        >
+          <Play size={16} aria-hidden="true" /> Start Drill
+        </button>
+      </div>
+
+      {config.targetedDrillLabel && (
+        <div className="target-banner" role="status" style={{ marginBlockEnd: 0 }}>
+          <div style={{ display: "grid", gap: "0.18rem" }}>
+            <strong style={{ fontSize: "0.9rem" }}>
+              Active Target: {config.targetedDrillLabel}
+            </strong>
+            <span className="hint" style={{ color: "var(--text-secondary)" }}>
+              {activeTargetedMeta?.focusCue ??
+                activeOtMeta?.subtitle ??
+                activeTrackMeta?.focusCue ??
+                activeProbMeta?.focusCue ??
+                (config.targetedDrillId === "spaced_review"
+                  ? "SM-2 Leitner spaced review of your due weak facts and patterns."
+                  : config.targetedDrillId === "mistake_replay"
+                    ? "Replays your recent missed/slow problems interleaved with fresh sibling variations."
+                    : "Focused repetition on your weak arithmetic pattern.")}
+            </span>
           </div>
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={config.operations.length === 0}
-            onClick={startSession}
+            className="btn btn-sm"
+            onClick={clearTargetedDrill}
           >
-            <Play size={16} aria-hidden="true" /> Start Drill
+            Clear Target
           </button>
         </div>
+      )}
 
-        {config.targetedDrillLabel && (
-          <div className="target-banner" role="status">
-            <div style={{ display: "grid", gap: "0.18rem" }}>
-              <strong style={{ fontSize: "0.9rem" }}>
-                Active Target: {config.targetedDrillLabel}
-              </strong>
-              <span className="hint" style={{ color: "var(--text-secondary)" }}>
-                {activeTargetedMeta?.focusCue ??
-                  activeOtMeta?.subtitle ??
-                  activeTrackMeta?.focusCue ??
-                  activeProbMeta?.focusCue ??
-                  (config.targetedDrillId === "spaced_review"
-                    ? "SM-2 Leitner spaced review of your due weak facts and patterns."
-                    : config.targetedDrillId === "mistake_replay"
-                      ? "Replays your recent missed/slow problems interleaved with fresh sibling variations."
-                      : "Focused repetition on your weak arithmetic pattern.")}
-              </span>
-            </div>
+      <div
+        ref={setupTablistRef}
+        role="tablist"
+        aria-label="Training tracks"
+        className="games-tablist"
+        onKeyDown={handleSetupTabKeyDown}
+        {...({ focusgroup: "tablist nomemory" } as Record<string, string>)}
+      >
+        {SETUP_TABS.map((tab) => {
+          const isSelected = setupTab === tab.id;
+          return (
             <button
+              key={tab.id}
+              ref={(el) => {
+                setupTabRefs.current[tab.id] = el;
+              }}
               type="button"
-              className="btn btn-sm"
-              onClick={clearTargetedDrill}
+              role="tab"
+              id={`${setupUid}-tab-${tab.id}`}
+              className="games-tab"
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => setSetupTab(tab.id)}
+              {...(isSelected ? { focusgroupstart: "" } : {})}
             >
-              Clear Target
+              {tab.label}
+              {tab.id === "spaced" && srSummary.dueCount > 0 && (
+                <span
+                  className="nav-badge"
+                  style={{ marginInlineStart: "0.4rem" }}
+                >
+                  {srSummary.dueCount}
+                </span>
+              )}
             </button>
-          </div>
-        )}
+          );
+        })}
+      </div>
 
-        <div
-          ref={setupTablistRef}
-          role="tablist"
-          aria-label="Training tracks"
-          className="games-tablist"
-          style={{ marginBlockEnd: "1rem" }}
-          onKeyDown={handleSetupTabKeyDown}
-          {...({ focusgroup: "tablist nomemory" } as Record<string, string>)}
-        >
-          {SETUP_TABS.map((tab) => {
-            const isSelected = setupTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  setupTabRefs.current[tab.id] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`${setupUid}-tab-${tab.id}`}
-                className="games-tab"
-                aria-selected={isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => setSetupTab(tab.id)}
-                {...(isSelected ? { focusgroupstart: "" } : {})}
-              >
-                {tab.label}
-                {tab.id === "spaced" && srSummary.dueCount > 0 && (
-                  <span
-                    className="nav-badge"
-                    style={{ marginInlineStart: "0.4rem" }}
-                  >
-                    {srSummary.dueCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby={`${setupUid}-tab-classic`}
-          hidden={setupTab !== "classic"}
-        >
-
-        <div className="config-grid">
-          <fieldset className="control-group">
-            <legend>1. Training Mode</legend>
-            <div className="badge-row">
-              <div className="choice-chip">
-                <input
-                  type="radio"
-                  id="mode-visual"
-                  name="train-mode"
-                  checked={config.mode === "visual"}
-                  onChange={() =>
-                    onChangeConfig((c) => ({ ...c, mode: "visual" }))
-                  }
-                />
-                <label htmlFor="mode-visual">
-                  <Eye size={15} aria-hidden="true" /> Visual
-                </label>
-              </div>
-              <div className="choice-chip">
-                <input
-                  type="radio"
-                  id="mode-voice-keys"
-                  name="train-mode"
-                  checked={config.mode === "voice_keys"}
-                  onChange={() =>
-                    onChangeConfig((c) => ({ ...c, mode: "voice_keys" }))
-                  }
-                />
-                <label htmlFor="mode-voice-keys">
-                  <Headphones size={15} aria-hidden="true" /> Voice: Audio + Keys
-                </label>
-              </div>
-              <div className="choice-chip">
-                <input
-                  type="radio"
-                  id="mode-voice-hf"
-                  name="train-mode"
-                  checked={config.mode === "voice_handsfree"}
-                  onChange={() =>
-                    onChangeConfig((c) => ({ ...c, mode: "voice_handsfree" }))
-                  }
-                />
-                <label htmlFor="mode-voice-hf">
-                  <Mic size={15} aria-hidden="true" /> Voice: Hands-Free
-                </label>
-              </div>
-            </div>
-            {config.mode !== "visual" && (
-              <div
-                style={{
-                  marginBlockStart: "0.65rem",
-                  display: "grid",
-                  gap: "0.45rem",
-                }}
-              >
-                <label
-                  htmlFor="voice-blind-mode"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    fontSize: "0.875rem",
-                    cursor: "pointer",
-                  }}
-                >
-                  <input
-                    id="voice-blind-mode"
-                    type="checkbox"
-                    checked={config.blindVoiceMode}
-                    onChange={(e) =>
-                      onChangeConfig((c) => ({
-                        ...c,
-                        blindVoiceMode: e.target.checked,
-                      }))
-                    }
-                  />
-                  Blind Audio Mode (hide visual equation until Peek)
-                </label>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.55rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={handleTestVoice}
-                  >
-                    <Volume2 size={14} aria-hidden="true" />{" "}
-                    {testingVoice ? "Playing sample…" : "Test Voice"}
-                  </button>
-                  <span className="hint">
-                    {settings.cloudTtsEnabled
-                      ? "Uses Google Cloud Neural voice (works even with iPhone Silent switch off)."
-                      : "Tap Test Voice to unlock iPhone audio before starting."}
-                  </span>
-                </div>
-                {audioError && <p className="hint">{audioError}</p>}
-                {config.mode === "voice_handsfree" && !speechRecSupported && (
-                  <p className="hint">
-                    Note: SpeechRecognition is unavailable on this browser;
-                    Audio-Prompt + Keyboard/Keypad stays active automatically.
-                  </p>
-                )}
-              </div>
-            )}
-          </fieldset>
-
-          <fieldset className="control-group">
-            <legend>2. Answer Submission &amp; Speed Discipline</legend>
-            <div className="badge-row">
-              {(
-                [
-                  { id: "enter", label: "Enter Key (Log Wrong Answers)" },
-                  { id: "length_auto", label: "Auto at Digit Length" },
-                  { id: "exact_auto", label: "Exact Match Auto (Zetamac)" },
-                ] as Array<{ id: SubmissionMode; label: string }>
-              ).map((item) => (
-                <div key={item.id} className="choice-chip">
-                  <input
-                    type="radio"
-                    id={`sub-${item.id}`}
-                    name="submission-mode"
-                    checked={config.submissionMode === item.id}
-                    onChange={() =>
-                      onChangeConfig((c) => ({ ...c, submissionMode: item.id }))
-                    }
-                  />
-                  <label htmlFor={`sub-${item.id}`}>{item.label}</label>
-                </div>
-              ))}
-            </div>
-            <div
-              style={{
-                marginBlockStart: "0.65rem",
-                display: "flex",
-                alignItems: "center",
-                gap: "0.65rem",
-                flexWrap: "wrap",
-              }}
-            >
-              <label
-                htmlFor="q-timeout-select"
-                style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}
-              >
-                Per-question cutoff:
-              </label>
-              <select
-                id="q-timeout-select"
-                className="select"
-                style={{ maxInlineSize: "240px" }}
-                value={perQuestionTimeoutSec}
-                onChange={(e) => setPerQuestionTimeoutSec(Number(e.target.value))}
-              >
-                <option value={0}>No cutoff (track slow solves)</option>
-                <option value={4}>4s strict cutoff</option>
-                <option value={6}>6s cutoff</option>
-                <option value={10}>10s cutoff</option>
-              </select>
-            </div>
-            <div
-              style={{
-                marginBlockStart: "0.6rem",
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                flexWrap: "wrap",
-              }}
-            >
-              <span style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>
-                Answer Format:
-              </span>
-              {(
-                [
-                  { id: "numeric", label: "Type Number" },
-                  { id: "mcq", label: "4-Choice Trap MCQ" },
-                ] as Array<{ id: ResponseFormat; label: string }>
-              ).map((fmt) => (
-                <div key={fmt.id} className="choice-chip">
-                  <input
-                    type="radio"
-                    id={`resp-fmt-${fmt.id}`}
-                    name="resp-format"
-                    checked={(config.responseFormat ?? "numeric") === fmt.id}
-                    onChange={() =>
-                      onChangeConfig((c) => ({ ...c, responseFormat: fmt.id }))
-                    }
-                  />
-                  <label htmlFor={`resp-fmt-${fmt.id}`}>{fmt.label}</label>
-                </div>
-              ))}
-            </div>
-          </fieldset>
-
-          <fieldset className="control-group">
-            <legend>3. Operations &amp; Sign Rules</legend>
-            <div className="badge-row">
-              {(["add", "sub", "mul", "div"] as Operation[]).map((op) => (
-                <div key={op} className="choice-chip">
-                  <input
-                    type="checkbox"
-                    id={`op-${op}`}
-                    checked={config.operations.includes(op)}
-                    onChange={() => toggleOp(op)}
-                  />
-                  <label htmlFor={`op-${op}`}>
-                    <span className="mono">{OP_SYMBOL[op]}</span> {OP_LABEL[op]}
-                  </label>
-                </div>
-              ))}
-            </div>
-            <div style={{ marginBlockStart: "0.65rem" }}>
-              <label
-                htmlFor="sub-allow-negative"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  fontSize: "0.875rem",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  id="sub-allow-negative"
-                  type="checkbox"
-                  checked={config.ranges.sub.allowNegative}
-                  onChange={(e) =>
-                    onChangeConfig((c) => ({
-                      ...c,
-                      preset: "custom",
-                      ranges: {
-                        ...c.ranges,
-                        sub: {
-                          ...c.ranges.sub,
-                          allowNegative: e.target.checked,
-                        },
-                      },
-                    }))
-                  }
-                />
-                Allow negative subtraction results (e.g. 154 − 353 = −199)
-              </label>
-            </div>
-          </fieldset>
-        </div>
-
-        {/* Subgrid Preset Cards */}
-        <div style={{ marginBlockStart: "1.25rem" }}>
-          <h3
-            style={{
-              fontSize: "0.78rem",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-              color: "var(--text-secondary)",
-              marginBlockEnd: "0.55rem",
-            }}
-          >
-            4. Quant Drill Presets
+      {/* Tab 1: Arithmetic (Presets first, progressive disclosure for power options) */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${setupUid}-tab-classic`}
+        hidden={setupTab !== "classic"}
+        className="stack-md"
+      >
+        <div>
+          <h3 className="group-heading" style={{ marginBlockStart: 0 }}>
+            Presets
           </h3>
           <div className="preset-grid-cards">
             {(
@@ -2957,29 +2739,318 @@ export function TrainArena({
           </div>
         </div>
 
-        {/* Targeted Skill Drills */}
-        <div style={{ marginBlockStart: "1.35rem" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.65rem",
-              flexWrap: "wrap",
-              marginBlockEnd: "0.65rem",
-            }}
+        <div className="quick-tune-bar">
+          <fieldset className="control-group" style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+            <legend className="visually-hidden">Training Mode</legend>
+            <div className="segmented-control">
+              <div className="choice-chip">
+                <input
+                  type="radio"
+                  id="mode-visual"
+                  name="train-mode"
+                  checked={config.mode === "visual"}
+                  onChange={() =>
+                    onChangeConfig((c) => ({ ...c, mode: "visual" }))
+                  }
+                />
+                <label htmlFor="mode-visual">
+                  <Eye size={14} aria-hidden="true" /> Visual
+                </label>
+              </div>
+              <div className="choice-chip">
+                <input
+                  type="radio"
+                  id="mode-voice-keys"
+                  name="train-mode"
+                  checked={config.mode === "voice_keys"}
+                  onChange={() =>
+                    onChangeConfig((c) => ({ ...c, mode: "voice_keys" }))
+                  }
+                />
+                <label htmlFor="mode-voice-keys">
+                  <Headphones size={14} aria-hidden="true" /> Voice: Audio + Keys
+                </label>
+              </div>
+              <div className="choice-chip">
+                <input
+                  type="radio"
+                  id="mode-voice-hf"
+                  name="train-mode"
+                  checked={config.mode === "voice_handsfree"}
+                  onChange={() =>
+                    onChangeConfig((c) => ({ ...c, mode: "voice_handsfree" }))
+                  }
+                />
+                <label htmlFor="mode-voice-hf">
+                  <Mic size={14} aria-hidden="true" /> Voice: Hands-Free
+                </label>
+              </div>
+            </div>
+          </fieldset>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setRangeModalOpen(true)}
           >
-            <h3
+            <Sliders size={14} aria-hidden="true" /> Customize Operand Ranges &amp; Timer
+          </button>
+        </div>
+
+        {config.mode !== "visual" && (
+          <div className="panel-subtle" style={{ display: "grid", gap: "0.55rem" }}>
+            <label
+              htmlFor="voice-blind-mode"
               style={{
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: "0.04em",
-                color: "var(--text-secondary)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                fontSize: "0.875rem",
+                cursor: "pointer",
               }}
             >
-              5. Targeted Skill Drills
-            </h3>
+              <input
+                id="voice-blind-mode"
+                type="checkbox"
+                checked={config.blindVoiceMode}
+                onChange={(e) =>
+                  onChangeConfig((c) => ({
+                    ...c,
+                    blindVoiceMode: e.target.checked,
+                  }))
+                }
+              />
+              Blind Audio Mode (hide visual equation until Peek)
+            </label>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.6rem",
+                flexWrap: "wrap",
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleTestVoice}
+              >
+                <Volume2 size={14} aria-hidden="true" />{" "}
+                {testingVoice ? "Playing sample…" : "Test Voice"}
+              </button>
+              <span className="hint">
+                {settings.cloudTtsEnabled
+                  ? "Uses Google Cloud Neural voice."
+                  : "Tap Test Voice to unlock iPhone audio before starting."}
+              </span>
+            </div>
+            {audioError && <p className="hint">{audioError}</p>}
+            {config.mode === "voice_handsfree" && !speechRecSupported && (
+              <p className="hint">
+                SpeechRecognition is unavailable on this browser; Audio + Keypad stays active automatically.
+              </p>
+            )}
+          </div>
+        )}
+
+        <details className="disclosure-panel">
+          <summary>
+            <span>Customize Drill</span>
+            <span className="disclosure-meta">
+              <span>{customizeSummary}</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </span>
+          </summary>
+          <div className="disclosure-body">
+            <fieldset className="control-group">
+              <legend>Operations &amp; Sign Rules</legend>
+              <div className="badge-row">
+                {(["add", "sub", "mul", "div"] as Operation[]).map((op) => (
+                  <div key={op} className="choice-chip">
+                    <input
+                      type="checkbox"
+                      id={`op-${op}`}
+                      checked={config.operations.includes(op)}
+                      onChange={() => toggleOp(op)}
+                    />
+                    <label htmlFor={`op-${op}`}>
+                      <span className="mono">{OP_SYMBOL[op]}</span> {OP_LABEL[op]}
+                    </label>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginBlockStart: "0.65rem" }}>
+                <label
+                  htmlFor="sub-allow-negative"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    fontSize: "0.875rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    id="sub-allow-negative"
+                    type="checkbox"
+                    checked={config.ranges.sub.allowNegative}
+                    onChange={(e) =>
+                      onChangeConfig((c) => ({
+                        ...c,
+                        preset: "custom",
+                        ranges: {
+                          ...c.ranges,
+                          sub: {
+                            ...c.ranges.sub,
+                            allowNegative: e.target.checked,
+                          },
+                        },
+                      }))
+                    }
+                  />
+                  Allow negative subtraction results (e.g. 154 − 353 = −199)
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="control-group divider-top">
+              <legend>Answer Submission</legend>
+              <div className="badge-row">
+                {(
+                  [
+                    { id: "enter", label: "Enter Key (Log Wrong Answers)" },
+                    { id: "length_auto", label: "Auto at Digit Length" },
+                    { id: "exact_auto", label: "Exact Match Auto (Zetamac)" },
+                  ] as Array<{ id: SubmissionMode; label: string }>
+                ).map((item) => (
+                  <div key={item.id} className="choice-chip">
+                    <input
+                      type="radio"
+                      id={`sub-${item.id}`}
+                      name="submission-mode"
+                      checked={config.submissionMode === item.id}
+                      onChange={() =>
+                        onChangeConfig((c) => ({ ...c, submissionMode: item.id }))
+                      }
+                    />
+                    <label htmlFor={`sub-${item.id}`}>{item.label}</label>
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="divider-top" style={{ display: "flex", flexWrap: "wrap", gap: "1rem 1.5rem", alignItems: "end" }}>
+              <div className="field" style={{ flex: "1 1 210px", maxInlineSize: "280px" }}>
+                <label htmlFor="q-timeout-select">Per-question cutoff</label>
+                <select
+                  id="q-timeout-select"
+                  className="select"
+                  value={perQuestionTimeoutSec}
+                  onChange={(e) => setPerQuestionTimeoutSec(Number(e.target.value))}
+                >
+                  <option value={0}>No cutoff (track slow solves)</option>
+                  <option value={4}>4s strict cutoff</option>
+                  <option value={6}>6s cutoff</option>
+                  <option value={10}>10s cutoff</option>
+                </select>
+              </div>
+
+              <fieldset className="control-group">
+                <legend>Answer Format</legend>
+                <div className="segmented-control">
+                  {(
+                    [
+                      { id: "numeric", label: "Type Number" },
+                      { id: "mcq", label: "4-Choice Trap MCQ" },
+                    ] as Array<{ id: ResponseFormat; label: string }>
+                  ).map((fmt) => (
+                    <div key={fmt.id} className="choice-chip">
+                      <input
+                        type="radio"
+                        id={`resp-fmt-${fmt.id}`}
+                        name="resp-format"
+                        checked={(config.responseFormat ?? "numeric") === fmt.id}
+                        onChange={() =>
+                          onChangeConfig((c) => ({ ...c, responseFormat: fmt.id }))
+                        }
+                      />
+                      <label htmlFor={`resp-fmt-${fmt.id}`}>{fmt.label}</label>
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
+          </div>
+        </details>
+
+        <details
+          className="disclosure-panel"
+          open={isClassicTargetedActive || undefined}
+        >
+          <summary>
+            <span>Targeted Skill Drills</span>
+            <span className="disclosure-meta">
+              <span>
+                {TARGETED_DRILLS.length} drills
+                {unreviewedCount > 0 ? ` · ${unreviewedCount} unreviewed` : ""}
+              </span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </span>
+          </summary>
+          <div className="disclosure-body">
+            {(onStartMistakeReplay || weakPatterns.length > 0) && (
+              <div className="smart-strip">
+                {onStartMistakeReplay && (
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={loadingReplay}
+                      aria-pressed={config.targetedDrillId === "mistake_replay"}
+                      onClick={async () => {
+                        setLoadingReplay(true);
+                        try {
+                          await onStartMistakeReplay();
+                        } finally {
+                          setLoadingReplay(false);
+                        }
+                      }}
+                    >
+                      <Play size={13} aria-hidden="true" />{" "}
+                      {loadingReplay ? "Building Replay…" : "Load Replay Queue"}
+                    </button>
+                    <span className="hint mono">{unreviewedCount} unreviewed</span>
+                  </div>
+                )}
+
+                {onStartPatternFocus && weakPatterns.length > 0 && (
+                  <div className="badge-row" role="group" aria-label="Weak pattern focus">
+                    {weakPatterns.slice(0, 3).map((pat) => {
+                      const isActivePattern =
+                        config.targetedDrillId === "pattern_focus" &&
+                        config.targetPatternTag === pat.patternTag;
+                      const issuePct = Math.round((pat.issueCount / Math.max(1, pat.total)) * 100);
+                      return (
+                        <button
+                          key={`${pat.op}-${pat.patternTag}`}
+                          type="button"
+                          className={`btn btn-sm${isActivePattern ? " btn-primary" : ""}`}
+                          aria-pressed={isActivePattern}
+                          onClick={() => onStartPatternFocus(pat.patternTag, pat.op)}
+                        >
+                          {formatPatternLabel(pat.patternTag)} · {issuePct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="badge-row" role="group" aria-label="Targeted drill categories">
               {(
                 [
@@ -3000,95 +3071,18 @@ export function TrainArena({
                 </button>
               ))}
             </div>
-          </div>
 
-          {targetFilter === "all" && (onStartMistakeReplay || weakPatterns.length > 0) && (
-            <div className="telemetry-targets-grid" style={{ marginBlockEnd: "0.75rem" }}>
-              {onStartMistakeReplay && (
-                <div className="panel-subtle" style={{ display: "grid", gap: "0.45rem" }}>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "0.5rem",
-                    }}
-                  >
-                    <strong style={{ fontSize: "0.875rem" }}>
-                      Mistake &amp; Slow-Solve Replay
-                    </strong>
-                    <span className="status-pill is-neutral mono">
-                      {unreviewedCount} unreviewed
-                    </span>
-                  </div>
-                  <p className="hint">
-                    Drills your flagged misses alongside fresh sibling variations.
-                  </p>
+            <div className="preset-grid-cards">
+              {filteredTargetedDrills.map((drill) => {
+                const isPressed = config.targetedDrillId === drill.id;
+                return (
                   <button
+                    key={drill.id}
                     type="button"
-                    className="btn btn-sm"
-                    disabled={loadingReplay}
-                    aria-pressed={config.targetedDrillId === "mistake_replay"}
-                    style={{ justifySelf: "start" }}
-                    onClick={async () => {
-                      setLoadingReplay(true);
-                      try {
-                        await onStartMistakeReplay();
-                      } finally {
-                        setLoadingReplay(false);
-                      }
-                    }}
+                    className="subgrid-card"
+                    aria-pressed={isPressed}
+                    onClick={() => applyTargetedDrill(drill.id)}
                   >
-                    <Play size={13} aria-hidden="true" />{" "}
-                    {loadingReplay ? "Building Replay…" : "Load Replay Queue"}
-                  </button>
-                </div>
-              )}
-
-              {onStartPatternFocus && weakPatterns.length > 0 && (
-                <div className="panel-subtle" style={{ display: "grid", gap: "0.45rem" }}>
-                  <strong style={{ fontSize: "0.875rem" }}>
-                    Weak Pattern Focus (From Telemetry)
-                  </strong>
-                  <p className="hint">
-                    Tap any bottleneck tag to generate 15 problems matching that exact structure.
-                  </p>
-                  <div className="badge-row">
-                    {weakPatterns.slice(0, 3).map((pat) => {
-                      const isActivePattern =
-                        config.targetedDrillId === "pattern_focus" &&
-                        config.targetPatternTag === pat.patternTag;
-                      const issuePct = Math.round((pat.issueCount / Math.max(1, pat.total)) * 100);
-                      return (
-                        <button
-                          key={`${pat.op}-${pat.patternTag}`}
-                          type="button"
-                          className={`btn btn-sm${isActivePattern ? " btn-primary" : ""}`}
-                          aria-pressed={isActivePattern}
-                          onClick={() => onStartPatternFocus(pat.patternTag, pat.op)}
-                        >
-                          {formatPatternLabel(pat.patternTag)} · {issuePct}% ·{" "}
-                          {(pat.meanMs / 1000).toFixed(1)}s
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="preset-grid-cards">
-            {filteredTargetedDrills.map((drill) => {
-              const isPressed = config.targetedDrillId === drill.id;
-              return (
-                <button
-                  key={drill.id}
-                  type="button"
-                  className="subgrid-card"
-                  aria-pressed={isPressed}
-                  onClick={() => applyTargetedDrill(drill.id)}
-                >
                     <span className="preset-name">{drill.name}</span>
                     <span className="preset-desc">
                       {drill.subtitle}
@@ -3100,54 +3094,49 @@ export function TrainArena({
               })}
             </div>
           </div>
+        </details>
+      </div>
 
-          <div
-            style={{
-              marginBlockStart: "1rem",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "0.75rem",
-            }}
-          >
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setRangeModalOpen(true)}
-            >
-              <Sliders size={14} aria-hidden="true" /> Customize Operand Ranges
-              &amp; Timer
-            </button>
-
-            <span className="hint">
-              Pace Target:{" "}
-              <strong className="mono">
-                {(config.targetMs / 1000).toFixed(1)}s
-              </strong>{" "}
-              · Format:{" "}
-              <strong>
-                {config.format === "timed"
-                  ? `${config.durationSec}s Timed`
-                  : config.format === "fixed"
-                    ? `${config.questionCount} Questions`
-                    : "Endless Flow"}
-              </strong>
-            </span>
-          </div>
+      {/* Tab 2: OT Exams */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${setupUid}-tab-ot_exams`}
+        hidden={setupTab !== "ot_exams"}
+        className="stack-md"
+      >
+        <div className="preset-grid-cards">
+          {OT_EXAM_PRESETS.map((exam) => {
+            const isPressed = config.targetedDrillId === exam.id;
+            return (
+              <button
+                key={exam.id}
+                type="button"
+                className="subgrid-card"
+                aria-pressed={isPressed}
+                onClick={() => applyOtExam(exam.id)}
+              >
+                <span className="preset-name">{exam.name}</span>
+                <span className="preset-desc">{exam.subtitle}</span>
+                <span className="status-pill is-neutral">{exam.badge}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <div
-          role="tabpanel"
-          aria-labelledby={`${setupUid}-tab-ot_exams`}
-          hidden={setupTab !== "ot_exams"}
-        >
-          <div className="stack-lg" style={{ gap: "0.95rem" }}>
-            <div className="panel-subtle" style={{ display: "grid", gap: "0.65rem" }}>
-              <div className="badge-row">
-                <strong style={{ fontSize: "0.875rem", marginInlineEnd: "0.35rem" }}>
-                  Exam Format:
-                </strong>
+        <details className="disclosure-panel">
+          <summary>
+            <span>Exam Options</span>
+            <span className="disclosure-meta">
+              <span>{otOptionsSummary}</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </span>
+          </summary>
+          <div className="disclosure-body">
+            <fieldset className="control-group">
+              <legend>Exam Format</legend>
+              <div className="segmented-control">
                 {(
                   [
                     { id: "mcq", label: "Multiple Choice (4 Adversarial Traps)" },
@@ -3171,97 +3160,111 @@ export function TrainArena({
                   </div>
                 ))}
               </div>
-              <label
-                htmlFor="ot-strict-mode"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  fontSize: "0.875rem",
-                  cursor: "pointer",
+            </fieldset>
+
+            <label
+              htmlFor="ot-strict-mode"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                fontSize: "0.875rem",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                id="ot-strict-mode"
+                type="checkbox"
+                checked={otStrictMode}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setOtStrictMode(checked);
+                  if (config.examRule) {
+                    onChangeConfig((c) => ({
+                      ...c,
+                      examRule: c.examRule
+                        ? { ...c.examRule, strictHideAnswer: checked }
+                        : null,
+                    }));
+                  }
                 }}
+              />
+              Strict OT Mode (hide right/wrong feedback &amp; answers until Session Debrief)
+            </label>
+          </div>
+        </details>
+      </div>
+
+      {/* Tab 3: Quant Tracks */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${setupUid}-tab-quant_tracks`}
+        hidden={setupTab !== "quant_tracks"}
+      >
+        <div className="preset-grid-cards">
+          {QUANT_TRACKS.map((track) => {
+            const isPressed = config.targetedDrillId === track.id;
+            return (
+              <button
+                key={track.id}
+                type="button"
+                className="subgrid-card"
+                aria-pressed={isPressed}
+                onClick={() => applyQuantTrack(track.id)}
               >
-                <input
-                  id="ot-strict-mode"
-                  type="checkbox"
-                  checked={otStrictMode}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setOtStrictMode(checked);
-                    if (config.examRule) {
-                      onChangeConfig((c) => ({
-                        ...c,
-                        examRule: c.examRule
-                          ? { ...c.examRule, strictHideAnswer: checked }
-                          : null,
-                      }));
-                    }
-                  }}
-                />
-                Strict OT Mode (hide right/wrong feedback &amp; answers until Session Debrief)
-              </label>
-            </div>
+                <span className="preset-name">{track.name}</span>
+                <span className="preset-desc">
+                  {track.subtitle}
+                  <span className="target-example-chip mono">{track.example}</span>
+                </span>
+                <span className="status-pill is-neutral">{track.badge}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-            <div className="preset-grid-cards">
-              {OT_EXAM_PRESETS.map((exam) => {
-                const isPressed = config.targetedDrillId === exam.id;
-                return (
-                  <button
-                    key={exam.id}
-                    type="button"
-                    className="subgrid-card"
-                    aria-pressed={isPressed}
-                    onClick={() => applyOtExam(exam.id)}
-                  >
-                    <span className="preset-name">{exam.name}</span>
-                    <span className="preset-desc">{exam.subtitle}</span>
-                    <span className="status-pill is-neutral">{exam.badge}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+      {/* Tab 4: Probability & EV */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${setupUid}-tab-prob_ev`}
+        hidden={setupTab !== "prob_ev"}
+        className="stack-md"
+      >
+        <div className="badge-row" role="group" aria-label="Probability and EV categories">
+          {(
+            [
+              { id: "all", label: "All Topics" },
+              { id: "probability", label: "Probability" },
+              { id: "ev", label: "EV & Edge" },
+            ] as Array<{ id: ProbCategory; label: string }>
+          ).map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`btn btn-sm${probCategoryFilter === cat.id ? " btn-primary" : ""}`}
+              aria-pressed={probCategoryFilter === cat.id}
+              onClick={() => setProbCategoryFilter(cat.id)}
+            >
+              {cat.label}
+            </button>
+          ))}
         </div>
 
-        <div
-          role="tabpanel"
-          aria-labelledby={`${setupUid}-tab-quant_tracks`}
-          hidden={setupTab !== "quant_tracks"}
-        >
-          <div className="preset-grid-cards">
-            {QUANT_TRACKS.map((track) => {
-              const isPressed = config.targetedDrillId === track.id;
-              return (
-                <button
-                  key={track.id}
-                  type="button"
-                  className="subgrid-card"
-                  aria-pressed={isPressed}
-                  onClick={() => applyQuantTrack(track.id)}
-                >
-                  <span className="preset-name">{track.name}</span>
-                  <span className="preset-desc">
-                    {track.subtitle}
-                    <span className="target-example-chip mono">{track.example}</span>
-                  </span>
-                  <span className="status-pill is-neutral">{track.badge}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby={`${setupUid}-tab-prob_ev`}
-          hidden={setupTab !== "prob_ev"}
-        >
-          <div className="stack-lg" style={{ gap: "0.95rem" }}>
-            <div className="panel-subtle prob-controls-bar">
-              <div className="badge-row">
-                <strong style={{ fontSize: "0.875rem", marginInlineEnd: "0.25rem" }}>
-                  Difficulty:
-                </strong>
+        <details className="disclosure-panel">
+          <summary>
+            <span>Drill Options</span>
+            <span className="disclosure-meta">
+              <span>{probOptionsSummary}</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </span>
+          </summary>
+          <div className="disclosure-body">
+            <fieldset className="control-group">
+              <legend>Difficulty</legend>
+              <div className="segmented-control">
                 {(
                   [
                     { id: "core", label: "Core" },
@@ -3294,11 +3297,11 @@ export function TrainArena({
                   </div>
                 ))}
               </div>
+            </fieldset>
 
-              <div className="badge-row">
-                <strong style={{ fontSize: "0.875rem", marginInlineEnd: "0.25rem" }}>
-                  Answer Format:
-                </strong>
+            <fieldset className="control-group divider-top">
+              <legend>Answer Format</legend>
+              <div className="segmented-control">
                 {(
                   [
                     { id: "numeric", label: "Type Fraction / Decimal" },
@@ -3330,203 +3333,171 @@ export function TrainArena({
                   </div>
                 ))}
               </div>
+            </fieldset>
 
-              <div
+            <div className="badge-row divider-top">
+              <label
+                htmlFor="prob-timed-sprint"
                 style={{
-                  display: "flex",
+                  display: "inline-flex",
                   alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "0.65rem",
-                  flexWrap: "wrap",
+                  gap: "0.45rem",
+                  fontSize: "0.875rem",
+                  cursor: "pointer",
                 }}
               >
-                <div className="badge-row" role="group" aria-label="Probability and EV categories">
-                  {(
-                    [
-                      { id: "all", label: "All Topics" },
-                      { id: "probability", label: "Probability" },
-                      { id: "ev", label: "EV & Edge" },
-                    ] as Array<{ id: ProbCategory; label: string }>
-                  ).map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      className={`btn btn-sm${probCategoryFilter === cat.id ? " btn-primary" : ""}`}
-                      aria-pressed={probCategoryFilter === cat.id}
-                      onClick={() => setProbCategoryFilter(cat.id)}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
+                <input
+                  id="prob-timed-sprint"
+                  type="checkbox"
+                  checked={probTimedSprint}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setProbTimedSprint(checked);
+                    if (isProbDrillId(config.targetedDrillId)) {
+                      const activeId = config.targetedDrillId;
+                      onChangeConfig((prev) =>
+                        buildProbDrillConfig(activeId, prev, {
+                          difficulty: probDifficulty,
+                          responseFormat: probResponseFormat,
+                          timedSprint: checked,
+                          strictHideAnswer: probStrictMode,
+                        }),
+                      );
+                    }
+                  }}
+                />
+                Timed Sprint (2m)
+              </label>
 
-                <div className="badge-row">
-                  <label
-                    htmlFor="prob-timed-sprint"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.45rem",
-                      fontSize: "0.85rem",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      id="prob-timed-sprint"
-                      type="checkbox"
-                      checked={probTimedSprint}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setProbTimedSprint(checked);
-                        if (isProbDrillId(config.targetedDrillId)) {
-                          const activeId = config.targetedDrillId;
-                          onChangeConfig((prev) =>
-                            buildProbDrillConfig(activeId, prev, {
-                              difficulty: probDifficulty,
-                              responseFormat: probResponseFormat,
-                              timedSprint: checked,
-                              strictHideAnswer: probStrictMode,
-                            }),
-                          );
-                        }
-                      }}
-                    />
-                    Timed Sprint (2m)
-                  </label>
+              <label
+                htmlFor="prob-strict-mode"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  fontSize: "0.875rem",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  id="prob-strict-mode"
+                  type="checkbox"
+                  checked={probStrictMode}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setProbStrictMode(checked);
+                    if (config.targetedDrillId === "prob_interview_gauntlet") {
+                      onChangeConfig((prev) =>
+                        buildProbDrillConfig("prob_interview_gauntlet", prev, {
+                          difficulty: probDifficulty,
+                          responseFormat: probResponseFormat,
+                          timedSprint: probTimedSprint,
+                          strictHideAnswer: checked,
+                        }),
+                      );
+                    }
+                  }}
+                />
+                Strict Gauntlet Mode
+              </label>
+            </div>
+          </div>
+        </details>
 
-                  <label
-                    htmlFor="prob-strict-mode"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.45rem",
-                      fontSize: "0.85rem",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      id="prob-strict-mode"
-                      type="checkbox"
-                      checked={probStrictMode}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setProbStrictMode(checked);
-                        if (config.targetedDrillId === "prob_interview_gauntlet") {
-                          onChangeConfig((prev) =>
-                            buildProbDrillConfig("prob_interview_gauntlet", prev, {
-                              difficulty: probDifficulty,
-                              responseFormat: probResponseFormat,
-                              timedSprint: probTimedSprint,
-                              strictHideAnswer: checked,
-                            }),
-                          );
-                        }
-                      }}
-                    />
-                    Strict Gauntlet Mode
-                  </label>
-                </div>
-              </div>
+        <div className="preset-grid-cards">
+          {filteredProbDrills.map((drill) => {
+            const isPressed = config.targetedDrillId === drill.id;
+            return (
+              <button
+                key={drill.id}
+                type="button"
+                className="subgrid-card"
+                aria-pressed={isPressed}
+                onClick={() => applyProbDrill(drill.id)}
+              >
+                <span className="preset-name">{drill.name}</span>
+                <span className="preset-desc">
+                  {drill.subtitle}
+                  <span className="target-example-chip mono">{drill.example}</span>
+                </span>
+                <span className="status-pill is-neutral">{drill.badge}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Tab 5: Spaced Review */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${setupUid}-tab-spaced`}
+        hidden={setupTab !== "spaced"}
+        className="stack-md"
+      >
+        <div className="kpi-strip">
+          <div className="kpi-cell">
+            <span className="kpi-label">Due Now</span>
+            <span className="kpi-value">{srSummary.dueCount}</span>
+          </div>
+          <div className="kpi-cell">
+            <span className="kpi-label">Learning (Box 1–2)</span>
+            <span className="kpi-value">{srSummary.learningCount}</span>
+          </div>
+          <div className="kpi-cell">
+            <span className="kpi-label">Mastered (Box 4–5)</span>
+            <span className="kpi-value">{srSummary.masteredCount}</span>
+          </div>
+        </div>
+
+        {spacedCards.length === 0 ? (
+          <div className="panel">
+            <p className="hint">
+              Your SM-2 Spaced Repetition deck populates automatically whenever you miss or slow-solve a problem. Complete a drill or OT exam first to queue weak cards here.
+            </p>
+          </div>
+        ) : (
+          <section className="panel stack-md">
+            <div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const srCfg = buildSpacedReviewConfig(spacedCards, config);
+                  onChangeConfig(srCfg);
+                  startSessionWithConfig(srCfg);
+                }}
+              >
+                <Play size={15} aria-hidden="true" /> Start Spaced Review Drill (
+                {Math.min(20, Math.max(1, srSummary.dueCount || spacedCards.length))} Q)
+              </button>
             </div>
 
-            <div className="preset-grid-cards">
-              {filteredProbDrills.map((drill) => {
-                const isPressed = config.targetedDrillId === drill.id;
-                return (
-                  <button
-                    key={drill.id}
-                    type="button"
-                    className="subgrid-card"
-                    aria-pressed={isPressed}
-                    onClick={() => applyProbDrill(drill.id)}
-                  >
-                    <span className="preset-name">{drill.name}</span>
-                    <span className="preset-desc">
-                      {drill.subtitle}
-                      <span className="target-example-chip mono">{drill.example}</span>
+            <div className="flat-list">
+              {(srSummary.dueCards.length > 0 ? srSummary.dueCards : spacedCards)
+                .slice(0, 6)
+                .map((card) => (
+                  <div key={card.key} className="flat-row flat-row-inline">
+                    <span className="mono">
+                      {card.promptText} = <strong>{card.expectedDisplay}</strong>
                     </span>
-                    <span className="status-pill is-neutral">{drill.badge}</span>
-                  </button>
-                );
-              })}
+                    <span className="badge-row">
+                      <span className="status-pill is-neutral">
+                        {formatPatternLabel(card.patternTag)}
+                      </span>
+                      <span
+                        className={`status-pill ${
+                          card.box <= 2 ? "is-warn" : "is-ok"
+                        }`}
+                      >
+                        Box {card.box} · {card.lapses} lapses
+                      </span>
+                    </span>
+                  </div>
+                ))}
             </div>
-          </div>
-        </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby={`${setupUid}-tab-spaced`}
-          hidden={setupTab !== "spaced"}
-        >
-          <div className="stack-lg" style={{ gap: "0.95rem" }}>
-            <div className="sr-box-grid">
-              <div className="hud-metric">
-                <span className="hud-label">Due Now</span>
-                <span className="hud-value tabular">{srSummary.dueCount}</span>
-              </div>
-              <div className="hud-metric">
-                <span className="hud-label">Learning (Box 1–2)</span>
-                <span className="hud-value tabular">{srSummary.learningCount}</span>
-              </div>
-              <div className="hud-metric">
-                <span className="hud-label">Mastered (Box 4–5)</span>
-                <span className="hud-value tabular">{srSummary.masteredCount}</span>
-              </div>
-            </div>
-
-            {spacedCards.length === 0 ? (
-              <div className="panel-subtle">
-                <p className="hint">
-                  Your SM-2 Spaced Repetition deck populates automatically whenever
-                  you miss or slow-solve a problem. Complete a drill or OT exam
-                  first to queue weak cards here.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="badge-row">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      const srCfg = buildSpacedReviewConfig(spacedCards, config);
-                      onChangeConfig(srCfg);
-                      startSessionWithConfig(srCfg);
-                    }}
-                  >
-                    <Play size={15} aria-hidden="true" /> Start Spaced Review Drill (
-                    {Math.min(20, Math.max(1, srSummary.dueCount || spacedCards.length))} Q)
-                  </button>
-                </div>
-
-                <div className="attempt-tape">
-                  {(srSummary.dueCards.length > 0 ? srSummary.dueCards : spacedCards)
-                    .slice(0, 6)
-                    .map((card) => (
-                      <div key={card.key} className="tape-row">
-                        <span className="mono">
-                          {card.promptText} = <strong>{card.expectedDisplay}</strong>
-                        </span>
-                        <span className="badge-row">
-                          <span className="status-pill is-neutral">
-                            {formatPatternLabel(card.patternTag)}
-                          </span>
-                          <span
-                            className={`status-pill ${
-                              card.box <= 2 ? "is-warn" : "is-ok"
-                            }`}
-                          >
-                            Box {card.box} · {card.lapses} lapses
-                          </span>
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </section>
+          </section>
+        )}
+      </div>
 
       <CustomRangeModal
         open={rangeModalOpen}

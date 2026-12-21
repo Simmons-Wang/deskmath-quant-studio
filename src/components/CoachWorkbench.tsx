@@ -123,21 +123,22 @@ export function CoachWorkbench({
     <div className="workbench-grid">
       {/* Left: Coach Thread & Prompt Composer */}
       <section className="panel" aria-labelledby="coach-heading">
-        <div className="section-header" style={{ marginBlockEnd: "0.65rem" }}>
+        <div className="section-header section-header-inline" style={{ marginBlockEnd: "0.65rem" }}>
           <div>
             <h2 id="coach-heading" className="section-title">
               Quant Mental Math Coach
             </h2>
             <p className="section-sub">
               {settings.aiProvider === "gemini" && settings.hasApiKey
-                ? `Powered by Google Gemini (${settings.geminiPrimaryModel} / ${settings.geminiLiteModel})`
-                : "Deterministic Quant Strategy Engine (enable Google Gemini in Settings anytime)"}
+                ? `Google Gemini · ${settings.geminiPrimaryModel}`
+                : "Built-in Quant Coach"}
             </p>
           </div>
           {messages.length > 0 && (
             <button
               type="button"
               className="icon-button"
+              style={{ flexShrink: 0 }}
               onClick={() => setClearConfirmOpen(true)}
               aria-label="Clear coach conversation"
             >
@@ -278,20 +279,19 @@ export function CoachWorkbench({
 
       {/* Sticky Right Weakness Profile Sidebar */}
       <aside className="panel workbench-sidebar" aria-labelledby="weakness-heading">
-        <div className="stack-lg" style={{ gap: "0.8rem" }}>
+        <div className="stack-md">
           <div>
             <h3 id="weakness-heading" className="section-title">
               Adaptive Weakness Profile
             </h3>
             <p className="section-sub">
-              Computed continuously from your reaction latencies and mistake
-              taxonomy.
+              Live summary from your reaction times and error taxonomy.
             </p>
           </div>
 
           {weakness ? (
             <>
-              <div className="panel-subtle stack-lg" style={{ gap: "0.5rem" }}>
+              <div className="divider-top stack-sm">
                 <strong style={{ fontSize: "0.9375rem" }}>
                   {weakness.headline}
                 </strong>
@@ -299,7 +299,7 @@ export function CoachWorkbench({
                   style={{
                     margin: 0,
                     paddingInlineStart: "1.15rem",
-                    fontSize: "0.84rem",
+                    fontSize: "0.875rem",
                     color: "var(--text-secondary)",
                     display: "grid",
                     gap: "0.3rem",

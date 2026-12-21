@@ -115,9 +115,9 @@ function CustomRangeForm({
   };
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="stack-lg">
+    <form ref={formRef} onSubmit={handleSubmit} className="stack-md">
       <div className="dialog-review-grid">
-        <div className="panel-subtle stack-lg" style={{ gap: "0.7rem" }}>
+        <div className="dialog-section">
           <strong style={{ fontSize: "0.9rem" }}>Drill Format &amp; Length</strong>
           <div className="field">
             <label htmlFor="rng-format">Format</label>
@@ -185,7 +185,7 @@ function CustomRangeForm({
           )}
         </div>
 
-        <div className="panel-subtle stack-lg" style={{ gap: "0.7rem" }}>
+        <div className="dialog-section">
           <strong style={{ fontSize: "0.9rem" }}>Addition (+) Integer Bounds</strong>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
             <div className="field">
@@ -263,7 +263,7 @@ function CustomRangeForm({
           </div>
         </div>
 
-        <div className="panel-subtle stack-lg" style={{ gap: "0.7rem" }}>
+        <div className="dialog-section">
           <strong style={{ fontSize: "0.9rem" }}>Multiplication (×) Bounds</strong>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
             <div className="field">
@@ -341,7 +341,7 @@ function CustomRangeForm({
           </div>
         </div>
 
-        <div className="panel-subtle stack-lg" style={{ gap: "0.7rem" }}>
+        <div className="dialog-section">
           <strong style={{ fontSize: "0.9rem" }}>Exact Division (÷) Bounds</strong>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
             <div className="field">

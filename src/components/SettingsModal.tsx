@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, Download, Eye, EyeOff, Trash2 } from "lucide-react";
 import type { PublicSettings } from "@/lib/math";
 import { api } from "@/lib/client/api";
@@ -9,6 +9,14 @@ import { attachValidationSync } from "@/lib/client/validation";
 import { NativeDialog } from "./NativeDialog";
 
 export type ThemePreference = "system" | "light" | "dark";
+type SettingsTabId = "general" | "voice" | "ai" | "data";
+
+const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
+  { id: "general", label: "General" },
+  { id: "voice", label: "Voice" },
+  { id: "ai", label: "AI Coach" },
+  { id: "data", label: "Data" },
+];
 
 interface SettingsModalProps {
   open: boolean;
@@ -28,7 +36,7 @@ export function SettingsModal(props: SettingsModalProps) {
       open={open}
       onClose={onClose}
       titleId="settings-dialog-title"
-      title="DeskMath Settings & Google Cloud AI"
+      title="Settings"
       wide
     >
       <SettingsFormBody
@@ -49,8 +57,11 @@ function SettingsFormBody({
   onDataReset,
   requestClose,
 }: SettingsModalProps & { requestClose: () => void }) {
+  const uid = useId();
   const formRef = useRef<HTMLFormElement>(null);
+  const tabRefs = useRef<Partial<Record<SettingsTabId, HTMLButtonElement | null>>>({});
 
+  const [activeTab, setActiveTab] = useState<SettingsTabId>("general");
   const [targetMs, setTargetMs] = useState(String(settings.targetMs));
   const [speechRate, setSpeechRate] = useState(settings.speechRate);
   const [voiceName, setVoiceName] = useState(settings.voiceName);
@@ -91,11 +102,50 @@ function SettingsFormBody({
     return undefined;
   }, []);
 
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const focusedIdx = SETTINGS_TABS.findIndex(
+      (t) => tabRefs.current[t.id] === document.activeElement,
+    );
+    const startIdx =
+      focusedIdx >= 0
+        ? focusedIdx
+        : SETTINGS_TABS.findIndex((t) => t.id === activeTab);
+
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") {
+      nextIdx = (startIdx + 1) % SETTINGS_TABS.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIdx = (startIdx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = SETTINGS_TABS.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const targetTab = SETTINGS_TABS[nextIdx].id;
+      setActiveTab(targetTab);
+      tabRefs.current[targetTab]?.focus();
+    }
+  };
+
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     if (!form.checkValidity()) {
-      form.querySelector<HTMLElement>(":invalid")?.focus();
+      const firstInvalid = form.querySelector<HTMLElement>(":invalid");
+      if (firstInvalid) {
+        const panel = firstInvalid.closest<HTMLElement>("[data-settings-tab]");
+        const panelTab = panel?.getAttribute("data-settings-tab") as
+          | SettingsTabId
+          | null;
+        if (panelTab && panelTab !== activeTab) {
+          setActiveTab(panelTab);
+          requestAnimationFrame(() => firstInvalid.focus());
+        } else {
+          firstInvalid.focus();
+        }
+      }
       return;
     }
 
@@ -139,47 +189,73 @@ function SettingsFormBody({
   };
 
   return (
-    <form ref={formRef} onSubmit={handleSave} className="stack-lg">
-      <div className="badge-row">
-        <span className="status-pill is-neutral">
-          Storage Backend:{" "}
-          <strong>
-            {settings.storageBackend === "gcp"
-              ? "Cloud Firestore + GCS"
-              : "Local JSON (.local-data)"}
-          </strong>
-        </span>
+    <form ref={formRef} onSubmit={handleSave} className="stack-md">
+      <div
+        role="tablist"
+        aria-label="Settings categories"
+        className="games-tablist"
+        onKeyDown={handleTabKeyDown}
+        {...({ focusgroup: "tablist nomemory" } as Record<string, string>)}
+      >
+        {SETTINGS_TABS.map((tab) => {
+          const isSelected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${uid}-tab-${tab.id}`}
+              className="games-tab"
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              {...(isSelected ? { focusgroupstart: "" } : {})}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      <fieldset className="control-group">
-        <legend>Color Theme</legend>
-        <div className="badge-row">
-          {(
-            [
-              {
-                id: "system",
-                label: `System (Currently ${systemDark ? "dark" : "light"})`,
-              },
-              { id: "light", label: "Light" },
-              { id: "dark", label: "Dark" },
-            ] as Array<{ id: ThemePreference; label: string }>
-          ).map((opt) => (
-            <div key={opt.id} className="choice-chip">
-              <input
-                type="radio"
-                id={`theme-${opt.id}`}
-                name="theme-pref"
-                checked={themePref === opt.id}
-                onChange={() => onThemeChange(opt.id)}
-              />
-              <label htmlFor={`theme-${opt.id}`}>{opt.label}</label>
-            </div>
-          ))}
-        </div>
-      </fieldset>
+      {/* Tab 1: General */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${uid}-tab-general`}
+        data-settings-tab="general"
+        hidden={activeTab !== "general"}
+        className="stack-md"
+      >
+        <fieldset className="control-group">
+          <legend>Color Theme</legend>
+          <div className="segmented-control">
+            {(
+              [
+                {
+                  id: "system",
+                  label: `System (${systemDark ? "dark" : "light"})`,
+                },
+                { id: "light", label: "Light" },
+                { id: "dark", label: "Dark" },
+              ] as Array<{ id: ThemePreference; label: string }>
+            ).map((opt) => (
+              <div key={opt.id} className="choice-chip">
+                <input
+                  type="radio"
+                  id={`theme-${opt.id}`}
+                  name="theme-pref"
+                  checked={themePref === opt.id}
+                  onChange={() => onThemeChange(opt.id)}
+                />
+                <label htmlFor={`theme-${opt.id}`}>{opt.label}</label>
+              </div>
+            ))}
+          </div>
+        </fieldset>
 
-      <div className="dialog-review-grid">
-        <div className="field">
+        <div className="field divider-top">
           <label htmlFor="set-target-ms">Slow-Solve Threshold (800–15000 ms)</label>
           <span id="set-target-hint" className="hint">
             Correct answers slower than this flag for review.
@@ -187,6 +263,7 @@ function SettingsFormBody({
           <input
             id="set-target-ms"
             className="input mono"
+            style={{ maxInlineSize: "240px" }}
             type="text"
             inputMode="numeric"
             autoFocus
@@ -203,6 +280,35 @@ function SettingsFormBody({
           </div>
         </div>
 
+        <label
+          htmlFor="set-sound-enabled"
+          className="divider-top"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.55rem",
+            cursor: "pointer",
+            fontSize: "0.875rem",
+          }}
+        >
+          <input
+            id="set-sound-enabled"
+            type="checkbox"
+            checked={soundEnabled}
+            onChange={(e) => setSoundEnabled(e.target.checked)}
+          />
+          Play tactile audio cues on hit / miss
+        </label>
+      </div>
+
+      {/* Tab 2: Voice */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${uid}-tab-voice`}
+        data-settings-tab="voice"
+        hidden={activeTab !== "voice"}
+        className="stack-md"
+      >
         <div className="field">
           <label htmlFor="set-speech-rate">
             Voice Speech Rate ({speechRate.toFixed(2)}×)
@@ -218,10 +324,8 @@ function SettingsFormBody({
             onChange={(e) => setSpeechRate(Number(e.target.value))}
           />
         </div>
-      </div>
 
-      <div className="dialog-review-grid">
-        <div className="field">
+        <div className="field divider-top">
           <label htmlFor="set-voice">Browser Synthesis Voice</label>
           <select
             id="set-voice"
@@ -238,60 +342,40 @@ function SettingsFormBody({
           </select>
         </div>
 
-        <div className="stack-lg" style={{ gap: "0.45rem", alignSelf: "end" }}>
-          <label
-            htmlFor="set-sound-enabled"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.5rem",
-              cursor: "pointer",
-              fontSize: "0.875rem",
-            }}
-          >
-            <input
-              id="set-sound-enabled"
-              type="checkbox"
-              checked={soundEnabled}
-              onChange={(e) => setSoundEnabled(e.target.checked)}
-            />
-            Play tactile audio cues on hit / miss
-          </label>
-
-          <label
-            htmlFor="set-cloud-tts-enabled"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.5rem",
-              cursor: "pointer",
-              fontSize: "0.875rem",
-            }}
-          >
-            <input
-              id="set-cloud-tts-enabled"
-              type="checkbox"
-              checked={cloudTtsEnabled}
-              onChange={(e) => setCloudTtsEnabled(e.target.checked)}
-            />
-            Prefer Google Cloud Neural TTS (recommended for iPhone; auto-falls back to Web Speech)
-          </label>
-        </div>
+        <label
+          htmlFor="set-cloud-tts-enabled"
+          className="divider-top"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.55rem",
+            cursor: "pointer",
+            fontSize: "0.875rem",
+          }}
+        >
+          <input
+            id="set-cloud-tts-enabled"
+            type="checkbox"
+            checked={cloudTtsEnabled}
+            onChange={(e) => setCloudTtsEnabled(e.target.checked)}
+          />
+          Prefer Google Cloud Neural TTS (recommended for iPhone; auto-falls back to Web Speech)
+        </label>
       </div>
 
-      {/* Pure Google Gemini Coach Settings */}
-      <div className="panel-subtle stack-lg" style={{ gap: "0.75rem" }}>
-        <div>
-          <strong style={{ fontSize: "0.9375rem" }}>
-            Quant Coach Engine (Built-in + Google Gemini API)
-          </strong>
-          <p className="hint">
-            Uses Secret Manager <code>GEMINI_API_KEY</code> on Cloud Run (or an optional key saved below), routing diagnostics to Primary and quick Q&amp;A to Lite.
-          </p>
-        </div>
-
+      {/* Tab 3: AI Coach */}
+      <div
+        role="tabpanel"
+        aria-labelledby={`${uid}-tab-ai`}
+        data-settings-tab="ai"
+        hidden={activeTab !== "ai"}
+        className="stack-md"
+      >
         <div className="field">
           <label htmlFor="set-ai-provider">Active Coach Mode</label>
+          <span className="hint">
+            Cloud Run automatically reads Secret Manager <code>GEMINI_API_KEY</code> when set.
+          </span>
           <select
             id="set-ai-provider"
             className="select"
@@ -300,17 +384,13 @@ function SettingsFormBody({
               setAiProvider(e.target.value as PublicSettings["aiProvider"])
             }
           >
-            <option value="builtin">
-              Deterministic Quant Math Engine (Zero Latency / Offline)
-            </option>
-            <option value="gemini">
-              Google AI Gemini (Tiered Primary + Lite Models)
-            </option>
+            <option value="builtin">Built-in Math Engine (Offline)</option>
+            <option value="gemini">Google Gemini API (Primary + Lite)</option>
           </select>
         </div>
 
         {aiProvider === "gemini" && (
-          <>
+          <div className="stack-md divider-top">
             <div className="dialog-review-grid">
               <div className="field">
                 <label htmlFor="set-gemini-primary">
@@ -415,60 +495,80 @@ function SettingsFormBody({
                 <span>{testResult.message}</span>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 
+      {/* Tab 4: Data */}
       <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-        }}
+        role="tabpanel"
+        aria-labelledby={`${uid}-tab-data`}
+        data-settings-tab="data"
+        hidden={activeTab !== "data"}
+        className="stack-md"
       >
-        <a className="btn btn-sm" href="/api/export" download="deskmath-export.json">
-          <Download size={14} aria-hidden="true" /> Export JSON Backup
-        </a>
+        <div className="flat-row-inline">
+          <div>
+            <strong style={{ fontSize: "0.9rem" }}>Storage Backend</strong>
+            <p className="hint">
+              {settings.storageBackend === "gcp"
+                ? "Cloud Firestore + GCS"
+                : "Local JSON (.local-data)"}
+            </p>
+          </div>
+          <a className="btn btn-sm" href="/api/export" download="deskmath-export.json">
+            <Download size={14} aria-hidden="true" /> Export JSON Backup
+          </a>
+        </div>
 
-        {!confirmReset ? (
-          <button
-            type="button"
-            className="btn btn-sm btn-danger"
-            onClick={() => setConfirmReset(true)}
-          >
-            <Trash2 size={14} aria-hidden="true" /> Reset Training History
-          </button>
-        ) : (
-          <div className="badge-row">
-            <span id="reset-confirm-desc" className="hint">
-              Permanently delete all sessions, attempts, and coach history?
-            </span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              autoFocus
-              aria-describedby="reset-confirm-desc"
-              onClick={() => setConfirmReset(false)}
-            >
-              Cancel
-            </button>
+        <div className="danger-zone">
+          <div>
+            <strong style={{ fontSize: "0.9rem", color: "var(--err)" }}>
+              Reset Training History
+            </strong>
+            <p className="hint">
+              Delete all sessions, attempts, spaced cards, and coach messages.
+            </p>
+          </div>
+
+          {!confirmReset ? (
             <button
               type="button"
               className="btn btn-sm btn-danger"
-              aria-describedby="reset-confirm-desc"
-              onClick={async () => {
-                await api.resetTrainingData();
-                setConfirmReset(false);
-                onDataReset();
-                requestClose();
-              }}
+              onClick={() => setConfirmReset(true)}
             >
-              Confirm Wipe All Data
+              <Trash2 size={14} aria-hidden="true" /> Reset Training History
             </button>
-          </div>
-        )}
+          ) : (
+            <div className="badge-row">
+              <span id="reset-confirm-desc" className="hint">
+                Confirm permanent wipe?
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                autoFocus
+                aria-describedby="reset-confirm-desc"
+                onClick={() => setConfirmReset(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                aria-describedby="reset-confirm-desc"
+                onClick={async () => {
+                  await api.resetTrainingData();
+                  setConfirmReset(false);
+                  onDataReset();
+                  requestClose();
+                }}
+              >
+                Confirm Wipe All Data
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="dialog-footer">
@@ -482,3 +582,4 @@ function SettingsFormBody({
     </form>
   );
 }
+

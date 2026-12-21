@@ -92,43 +92,39 @@ export function AnalyticsWorkbench({
 
   return (
     <div className="stack-lg">
-      <section className="hud-strip" aria-label="Overall quant readiness metrics">
-        <div className="hud-metric">
-          <span className="hud-label">Sessions</span>
-          <span className="hud-value tabular">{overview.totalSessions}</span>
+      <section className="kpi-strip" aria-label="Overall quant readiness metrics">
+        <div className="kpi-cell">
+          <span className="kpi-label">Sessions</span>
+          <span className="kpi-value">{overview.totalSessions}</span>
         </div>
-        <div className="hud-metric">
-          <span className="hud-label">Total Problems</span>
-          <span className="hud-value tabular">{overview.totalAttempts}</span>
+        <div className="kpi-cell">
+          <span className="kpi-label">Total Problems</span>
+          <span className="kpi-value">{overview.totalAttempts}</span>
         </div>
-        <div className="hud-metric">
-          <span className="hud-label">Accuracy</span>
-          <span className="hud-value tabular">
-            {overview.overallAccuracyPct}%
-          </span>
+        <div className="kpi-cell">
+          <span className="kpi-label">Accuracy</span>
+          <span className="kpi-value">{overview.overallAccuracyPct}%</span>
         </div>
-        <div className="hud-metric">
-          <span className="hud-label">Mean Speed</span>
-          <span className="hud-value tabular">
+        <div className="kpi-cell">
+          <span className="kpi-label">Mean Speed</span>
+          <span className="kpi-value">
             {overview.overallMeanMs > 0
               ? `${(overview.overallMeanMs / 1000).toFixed(2)}s`
               : "—"}
           </span>
         </div>
-        <div className="hud-metric">
-          <span className="hud-label">Peak Throughput</span>
-          <span className="hud-value tabular">{overview.bestPpm} Q/min</span>
+        <div className="kpi-cell">
+          <span className="kpi-label">Peak Throughput</span>
+          <span className="kpi-value">{overview.bestPpm} Q/min</span>
         </div>
-        <div className="hud-metric">
-          <span className="hud-label">Unreviewed Issues</span>
-          <span className="hud-value tabular">
-            {overview.unreviewedIssuesCount}
-          </span>
+        <div className="kpi-cell">
+          <span className="kpi-label">Unreviewed</span>
+          <span className="kpi-value">{overview.unreviewedIssuesCount}</span>
         </div>
         {(overview.spacedTotalCount ?? 0) > 0 && (
-          <div className="hud-metric">
-            <span className="hud-label">Spaced Review Due</span>
-            <span className="hud-value tabular">
+          <div className="kpi-cell">
+            <span className="kpi-label">Review Due</span>
+            <span className="kpi-value">
               {overview.dueReviewCount ?? 0} / {overview.spacedTotalCount}
             </span>
           </div>
@@ -136,16 +132,16 @@ export function AnalyticsWorkbench({
       </section>
 
       {(zetamacBench || otBest || latestFatigue) && (
-        <section className="panel stack-lg" aria-labelledby="benchmarks-heading">
+        <section className="panel stack-md" aria-labelledby="benchmarks-heading">
           <div>
             <h2 id="benchmarks-heading" className="section-title">
               Industry Readiness &amp; Endurance
             </h2>
             <p className="section-sub">
-              Benchmarked against Zetamac 120s screen cutoffs, Optiver/Flow OT net-score bars, and multi-minute fatigue drift.
+              Zetamac 120s cutoffs, OT exam net-score bars, and endurance drift.
             </p>
           </div>
-          <div className="auto-card-grid">
+          <div className="flat-list">
             {zetamacBench && (
               <div className="benchmark-card">
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -248,16 +244,8 @@ export function AnalyticsWorkbench({
             latency.
           </p>
 
-          <div style={{ display: "grid", gap: "0.8rem" }}>
-            <div
-              className="panel-subtle"
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "0.75rem",
-              }}
-            >
+          <div className="flat-list">
+            <div className="flat-row flat-row-inline">
               <div
                 style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}
               >
@@ -277,15 +265,7 @@ export function AnalyticsWorkbench({
               </div>
             </div>
 
-            <div
-              className="panel-subtle"
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "0.75rem",
-              }}
-            >
+            <div className="flat-row flat-row-inline">
               <div
                 style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}
               >
@@ -312,12 +292,11 @@ export function AnalyticsWorkbench({
             </div>
 
             {overview.errorBreakdown.length > 0 && (
-              <div className="panel-subtle">
+              <div className="flat-row">
                 <strong
                   style={{
                     fontSize: "0.85rem",
                     display: "block",
-                    marginBlockEnd: "0.45rem",
                   }}
                 >
                   Top Mistake &amp; Slowdown Causes
@@ -387,7 +366,7 @@ export function AnalyticsWorkbench({
               </p>
             </div>
           </div>
-          <div className="auto-card-grid">
+          <div className="flat-list">
             {overview.weakPatterns.map((pat) => {
               const issuePct = Math.round(
                 (pat.issueCount / Math.max(1, pat.total)) * 100,
@@ -395,14 +374,7 @@ export function AnalyticsWorkbench({
               return (
                 <div
                   key={`${pat.op}-${pat.patternTag}`}
-                  className="panel-subtle"
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "0.75rem",
-                    flexWrap: "wrap",
-                  }}
+                  className="flat-row flat-row-inline"
                 >
                   <div>
                     <strong style={{ fontSize: "0.9375rem" }}>
@@ -621,16 +593,16 @@ export function AnalyticsWorkbench({
             </p>
           </div>
 
-          <div className="auto-card-grid">
+          <div className="kpi-strip kpi-strip-inline kpi-strip-games">
             {GAME_IDS.map((id) => {
               const stat = gameStats.byGame[id];
               const meta = GAME_META[id];
               return (
-                <div key={id} className="panel-subtle stack-lg" style={{ gap: "0.55rem" }}>
+                <div key={id} className="kpi-cell" style={{ gap: "0.35rem" }}>
                   <div className="game-top-bar">
-                    <strong>{meta.label}</strong>
-                    <span className="status-pill is-neutral mono">
-                      {stat.sessions} {stat.sessions === 1 ? "session" : "sessions"}
+                    <strong style={{ fontSize: "0.9rem" }}>{meta.label}</strong>
+                    <span className="hint mono">
+                      {stat.sessions} {stat.sessions === 1 ? "run" : "runs"}
                     </span>
                   </div>
                   <div className="game-analytics-kv mono">
@@ -642,13 +614,13 @@ export function AnalyticsWorkbench({
                     <strong className={`pnl-text ${pnlToneClass(stat.latestPnl)}`}>
                       {fmtGameValue(stat.latestPnl, stat.unit, { sign: true })}
                     </strong>
-                    <span>Average:</span>
+                    <span>Avg:</span>
                     <strong className={`pnl-text ${pnlToneClass(stat.avgPnl)}`}>
                       {fmtGameValue(stat.avgPnl, stat.unit, { sign: true })}
                     </strong>
                     {(id === "etf_arbitrage" || id === "trading_game") && (
                       <>
-                        <span>1st-Place Wins:</span>
+                        <span>Wins:</span>
                         <strong>{stat.winCount}</strong>
                       </>
                     )}
