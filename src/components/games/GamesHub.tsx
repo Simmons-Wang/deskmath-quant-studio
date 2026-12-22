@@ -14,6 +14,7 @@ import {
 import { NativeDialog } from "@/components/NativeDialog";
 import { EtfArbitrageGame } from "./EtfArbitrageGame";
 import { MarketGame } from "./MarketGame";
+import { PokerGame } from "./PokerGame";
 import { TradingGame } from "./TradingGame";
 
 interface GamesHubProps {
@@ -180,7 +181,8 @@ export function GamesHub({
         <div>
           <h2 className="view-title">Trading Games Suite</h2>
           <p className="view-sub">
-            ETF arbitrage, two-way markets, and pit trading simulations.
+            ETF arbitrage, two-way markets, pit trading, and poker EV &amp;
+            strategy.
           </p>
         </div>
 
@@ -244,6 +246,14 @@ export function GamesHub({
           {activeGame === "trading_game" && (
             <TradingGame
               stats={gameStats.byGame.trading_game}
+              onSessionComplete={handleSessionComplete}
+              onActiveChange={handleChildActiveChange}
+              announce={announce}
+            />
+          )}
+          {activeGame === "poker_ev" && (
+            <PokerGame
+              stats={gameStats.byGame.poker_ev}
               onSessionComplete={handleSessionComplete}
               onActiveChange={handleChildActiveChange}
               announce={announce}

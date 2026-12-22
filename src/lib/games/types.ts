@@ -1,11 +1,12 @@
-export type GameId = "etf_arbitrage" | "market_game" | "trading_game";
+export type GameId = "etf_arbitrage" | "market_game" | "trading_game" | "poker_ev";
 
-export type GameValueUnit = "usd" | "pts";
+export type GameValueUnit = "usd" | "pts" | "bb";
 
 export const GAME_IDS: readonly GameId[] = [
   "etf_arbitrage",
   "market_game",
   "trading_game",
+  "poker_ev",
 ] as const;
 
 export const GAME_META: Record<
@@ -29,6 +30,12 @@ export const GAME_META: Record<
     unit: "pts",
     shortDesc:
       "Quote markets and trade hidden card hands against 3 bots in rotational or open outcry.",
+  },
+  poker_ev: {
+    label: "Poker Lab",
+    unit: "bb",
+    shortDesc:
+      "Master Texas Hold'em outs, pot odds, EV, preflop ranges, postflop MDF/blockers, and live heads-up strategy.",
   },
 };
 
@@ -81,7 +88,8 @@ export function isValidGameId(value: unknown): value is GameId {
   return (
     value === "etf_arbitrage" ||
     value === "market_game" ||
-    value === "trading_game"
+    value === "trading_game" ||
+    value === "poker_ev"
   );
 }
 
@@ -119,6 +127,15 @@ export function createEmptyGameStatsSummary(): GameStatsSummary {
         avgPnl: null,
         winCount: 0,
         unit: "pts",
+      },
+      poker_ev: {
+        gameId: "poker_ev",
+        sessions: 0,
+        bestPnl: null,
+        latestPnl: null,
+        avgPnl: null,
+        winCount: 0,
+        unit: "bb",
       },
     },
     recentSessions: [],

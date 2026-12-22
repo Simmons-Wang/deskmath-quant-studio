@@ -20,12 +20,21 @@ export function fmtPts(
   return prefix + Math.abs(r).toFixed(decimals);
 }
 
+export function fmtBb(
+  n: number | null | undefined,
+  { sign = false }: { sign?: boolean } = {},
+): string {
+  const formatted = fmtPts(n, { sign });
+  return formatted === "--" ? "--" : `${formatted} bb`;
+}
+
 export function fmtGameValue(
   n: number | null | undefined,
-  unit: "usd" | "pts",
+  unit: "usd" | "pts" | "bb",
   opts: { sign?: boolean } = {},
 ): string {
   if (unit === "usd") return fmtUsd(n, opts);
+  if (unit === "bb") return fmtBb(n, opts);
   const formatted = fmtPts(n, opts);
   return formatted === "--" ? "--" : `${formatted} pts`;
 }

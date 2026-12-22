@@ -484,15 +484,30 @@ async function run() {
       avgSpeedSec: 3.1,
       metrics: { correctCount: 6, skipped: 0 },
     });
-    assert.ok(g1.id && g2.id && g3.id);
+    const g4 = await store.saveGameSession({
+      gameId: "poker_ev",
+      mode: "pot_odds",
+      difficulty: "Medium",
+      rounds: 8,
+      netPnl: 14.75,
+      unit: "bb",
+      place: null,
+      accuracyPct: 87.5,
+      avgSpeedSec: 6.4,
+      metrics: { evLeakedBb: 1.5, calcAccuracyPct: 75 },
+    });
+    assert.ok(g1.id && g2.id && g3.id && g4.id);
 
     const allGameSessions = await store.getGameSessions(10);
-    assert.equal(allGameSessions.length, 3);
+    assert.equal(allGameSessions.length, 4);
     const etfOnly = await store.getGameSessions(10, "etf_arbitrage");
     assert.equal(etfOnly.length, 2);
+    const pokerOnly = await store.getGameSessions(10, "poker_ev");
+    assert.equal(pokerOnly.length, 1);
+    assert.equal(pokerOnly[0].unit, "bb");
 
     const gameSummary = await store.getGameStatsSummary();
-    assert.equal(gameSummary.totalSessions, 3);
+    assert.equal(gameSummary.totalSessions, 4);
     assert.equal(gameSummary.byGame.etf_arbitrage.sessions, 2);
     assert.equal(gameSummary.byGame.etf_arbitrage.bestPnl, 210);
     assert.equal(gameSummary.byGame.etf_arbitrage.latestPnl, 210);
@@ -500,9 +515,12 @@ async function run() {
     assert.equal(gameSummary.byGame.etf_arbitrage.winCount, 1);
     assert.equal(gameSummary.byGame.trading_game.sessions, 1);
     assert.equal(gameSummary.byGame.market_game.sessions, 0);
+    assert.equal(gameSummary.byGame.poker_ev.sessions, 1);
+    assert.equal(gameSummary.byGame.poker_ev.bestPnl, 14.75);
+    assert.equal(gameSummary.byGame.poker_ev.unit, "bb");
 
     const exported = await store.exportAllData();
-    assert.equal(exported.gameSessions.length, 3);
+    assert.equal(exported.gameSessions.length, 4);
 
     await store.resetTrainingData();
     const afterReset = await store.getGameSessions(10);

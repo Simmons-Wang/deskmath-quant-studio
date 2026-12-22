@@ -589,7 +589,8 @@ export function AnalyticsWorkbench({
             </h2>
             <p className="section-sub">
               Aggregated session telemetry across ETF Arbitrage, Two-Way Market,
-              and Trading Game ({gameStats.totalSessions} total sessions).
+              Trading Game, and Poker Lab ({gameStats.totalSessions} total
+              sessions).
             </p>
           </div>
 

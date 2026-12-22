@@ -6,6 +6,7 @@ const GAME_DIRS = [
   "src/lib/games/etfArbitrage",
   "src/lib/games/marketGame",
   "src/lib/games/tradingGame",
+  "src/lib/games/pokerGame",
 ];
 
 const testFiles: string[] = [];

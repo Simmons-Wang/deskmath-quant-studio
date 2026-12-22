@@ -12,7 +12,7 @@ import { getStore } from "@/lib/server/store";
 export const dynamic = "force-dynamic";
 
 function isValidUnit(value: unknown): value is GameValueUnit {
-  return value === "usd" || value === "pts";
+  return value === "usd" || value === "pts" || value === "bb";
 }
 
 export async function GET(request: NextRequest) {
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
   }
   if (!isValidUnit(body.unit)) {
     return NextResponse.json(
-      { error: "Invalid unit (expected 'usd' or 'pts')." },
+      { error: "Invalid unit (expected 'usd', 'pts', or 'bb')." },
       { status: 400 },
     );
   }

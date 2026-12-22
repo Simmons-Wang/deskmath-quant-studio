@@ -371,7 +371,7 @@ async function main() {
         .waitFor();
       assert.equal(
         await iphonePage.locator('main [role="tablist"] [role="tab"]').count(),
-        3,
+        4,
       );
       await assertNoHorizontalOverflow(iphonePage, "iPhone Games Hub");
       await iphonePage.screenshot({
@@ -452,6 +452,36 @@ async function main() {
         path: path.join(SHOTS_DIR, "iphone_07_games_market_summary.png"),
         fullPage: true,
       });
+
+      // Poker Lab (iPhone 390x844): Preflop Ranges, 3-spot Custom run + 13x13 matrix reveal
+      await iphonePage.getByRole("tab", { name: "Poker Lab" }).tap();
+      await iphonePage
+        .getByRole("heading", { name: "Poker Lab" })
+        .waitFor();
+      await iphonePage.getByRole("button", { name: /Preflop Ranges/i }).tap();
+      await iphonePage.getByLabel("Custom").check();
+      await iphonePage.getByLabel("Number of Rounds").fill("3");
+      await iphonePage.getByRole("button", { name: /Start Game/i }).tap();
+      await iphonePage.getByText("Spot 1 of 3").waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Preflop Live");
+      await iphonePage.getByRole("button", { name: /Fold/i }).first().tap();
+      await iphonePage.locator(".poker-range-matrix").waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Range Matrix");
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_08_games_poker_matrix.png"),
+        fullPage: true,
+      });
+      await iphonePage.getByRole("button", { name: "Next Spot" }).tap();
+      await iphonePage.getByText("Spot 2 of 3").waitFor();
+      await iphonePage.getByRole("button", { name: /Fold/i }).first().tap();
+      await iphonePage.getByRole("button", { name: "Next Spot" }).tap();
+      await iphonePage.getByText("Spot 3 of 3").waitFor();
+      await iphonePage.getByRole("button", { name: /Fold/i }).first().tap();
+      await iphonePage.getByRole("button", { name: "Finish Session" }).tap();
+      await iphonePage
+        .getByRole("heading", { name: /Preflop Ranges — Complete/i })
+        .waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Summary");
 
       await iphoneCtx.close();
 
@@ -785,6 +815,61 @@ async function main() {
         fullPage: true,
       });
 
+      // Poker Lab (PC 1280x800): Odds & EV Calc, Postflop Decisions, Live Table 1-hand run
+      await pcPage.getByRole("tab", { name: "Poker Lab" }).click();
+      await pcPage.getByRole("heading", { name: "Poker Lab" }).waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Poker Lab Setup");
+
+      // Odds & EV Calc smoke check
+      await pcPage.getByRole("button", { name: /Odds & EV Calc/i }).click();
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.getByText(/Spot 1 of/i).waitFor();
+      await pcPage.getByRole("button", { name: /^Call /i }).first().click();
+      await pcPage.getByText(/Clean Outs/i).first().waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Poker Odds Reveal");
+      await pcPage.getByRole("button", { name: "Quit" }).click();
+
+      // Postflop Decisions smoke check
+      await pcPage.getByRole("button", { name: /Postflop Decisions/i }).click();
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.getByText(/Spot 1 of/i).waitFor();
+      await pcPage.locator(".poker-action-grid button").first().click();
+      await pcPage.getByText(/Hero Equity/i).waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Poker Postflop Reveal");
+      await pcPage.getByRole("button", { name: "Quit" }).click();
+
+      // Live Table 1-hand smoke check (persists session)
+      await pcPage.getByRole("button", { name: /Live Table/i }).click();
+      await pcPage.getByLabel("Custom").check();
+      await pcPage.getByLabel("Number of Hands").fill("1");
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.getByText("Hand 1 of 1").waitFor();
+      for (let step = 0; step < 6; step += 1) {
+        const finishBtn = pcPage.getByRole("button", { name: "Finish Session" });
+        if (await finishBtn.isVisible().catch(() => false)) break;
+        const foldBtn = pcPage.getByRole("button", { name: "Fold", exact: true });
+        if (await foldBtn.isVisible().catch(() => false)) {
+          await foldBtn.click();
+          break;
+        }
+        const checkBtn = pcPage.getByRole("button", { name: "Check", exact: true });
+        if (await checkBtn.isVisible().catch(() => false)) {
+          await checkBtn.click();
+        }
+      }
+      await pcPage.getByRole("button", { name: "Finish Session" }).waitFor({ timeout: 5_000 });
+      await pcPage.waitForTimeout(450);
+      await assertNoHorizontalOverflow(pcPage, "PC Poker Live Complete");
+      await pcPage.screenshot({
+        path: path.join(SHOTS_DIR, "pc_09b_games_poker_live.png"),
+        fullPage: true,
+      });
+      await pcPage.getByRole("button", { name: "Finish Session" }).click();
+      await pcPage
+        .getByRole("heading", { name: /Live Table — Complete/i })
+        .waitFor();
+      await assertNoHorizontalOverflow(pcPage, "PC Poker Live Summary");
+
       // Start ETF Arbitrage and test Leave active game? NativeDialog guard when clicking Analytics
       await pcPage.getByRole("tab", { name: "ETF Arbitrage" }).click();
       await pcPage.getByRole("button", { name: /Start Game/i }).click();
@@ -824,8 +909,9 @@ async function main() {
       await pcPage
         .getByRole("heading", { name: "Trading Games Performance" })
         .waitFor();
+      await pcPage.getByText("Poker Lab").first().waitFor();
       await pcPage
-        .getByText(/Recent Game Sessions \([2-9]\d*\)/)
+        .getByText(/Recent Game Sessions \([3-9]\d*\)/)
         .waitFor({ timeout: 5_000 });
       await assertNoHorizontalOverflow(pcPage, "PC Analytics + Games");
       await pcPage.screenshot({
@@ -836,12 +922,17 @@ async function main() {
       const gamesApiRes = await fetch(`${BASE_URL}/api/games/sessions`);
       assert.equal(gamesApiRes.status, 200);
       const gamesApiJson = (await gamesApiRes.json()) as {
-        summary?: { totalSessions?: number };
+        summary?: { totalSessions?: number; byGame?: { poker_ev?: { sessions?: number; unit?: string } } };
       };
       assert.ok(
-        (gamesApiJson.summary?.totalSessions ?? 0) >= 2,
-        `Expected at least 2 persisted game sessions, got ${gamesApiJson.summary?.totalSessions}`,
+        (gamesApiJson.summary?.totalSessions ?? 0) >= 3,
+        `Expected at least 3 persisted game sessions, got ${gamesApiJson.summary?.totalSessions}`,
       );
+      assert.ok(
+        (gamesApiJson.summary?.byGame?.poker_ev?.sessions ?? 0) >= 2,
+        `Expected at least 2 persisted poker_ev sessions, got ${gamesApiJson.summary?.byGame?.poker_ev?.sessions}`,
+      );
+      assert.equal(gamesApiJson.summary?.byGame?.poker_ev?.unit, "bb");
 
       await pcCtx.close();
     } finally {
