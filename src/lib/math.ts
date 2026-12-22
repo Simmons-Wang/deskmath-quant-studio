@@ -383,6 +383,7 @@ export interface PublicSettings {
   voiceName: string;
   soundEnabled: boolean;
   cloudTtsEnabled: boolean;
+  showTimingBar: boolean;
   aiProvider: CoachProvider;
   geminiPrimaryModel: string;
   geminiLiteModel: string;

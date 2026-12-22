@@ -3771,3 +3771,120 @@ progress.game-progress::-moz-progress-bar {
     outline: 2px solid Highlight;
   }
 }
+
+.games-hub-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+}
+
+.games-timing-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  min-block-size: max(36px, var(--target-size));
+}
+
+.poker-lesson-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-inline-start: 4px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.poker-formula-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.poker-choice-list {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.poker-choice-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  inline-size: 100%;
+  min-block-size: max(48px, var(--target-size));
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-control);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .poker-choice-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+}
+
+.poker-choice-btn:disabled {
+  cursor: default;
+}
+
+.poker-choice-btn.is-correct {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.poker-choice-btn.is-wrong {
+  background: var(--err-bg);
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.poker-glossary-list {
+  display: grid;
+  gap: 0;
+}
+
+.poker-glossary-item {
+  display: grid;
+  gap: 0.2rem;
+  padding-block: 0.65rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.poker-glossary-item:first-child {
+  padding-block-start: 0;
+}
+
+.poker-glossary-item:last-child {
+  border-block-end: 0;
+  padding-block-end: 0;
+}

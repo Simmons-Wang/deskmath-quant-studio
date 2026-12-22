@@ -435,12 +435,17 @@ async function run() {
     assert.match(probCoach.content, /complement/i);
     assert.equal(probCoach.recommendedDrill?.targetedDrillId, "prob_cond_bayes");
 
+    const defaultSettings = await store.getSettings();
+    assert.equal(defaultSettings.showTimingBar, false);
+
     const updatedSettings = await store.updateSettings({
       aiProvider: "gemini",
       geminiApiKey: "AIzaSyTestSecretKey9876",
+      showTimingBar: true,
     });
     assert.equal(updatedSettings.hasApiKey, true);
     assert.equal(updatedSettings.maskedApiKey, "AIza••••9876");
+    assert.equal(updatedSettings.showTimingBar, true);
 
     await store.writeMedia("tts/sample.mp3", Buffer.from("fake-mp3"), "audio/mpeg");
     const media = await store.readMedia("tts/sample.mp3");

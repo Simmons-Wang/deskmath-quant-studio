@@ -10,6 +10,13 @@ import React, {
 import { AlertTriangle, Award, CheckCircle2, ChevronDown, Zap } from "lucide-react";
 import { attachValidationSync } from "@/lib/client/validation";
 import {
+  BASICS_LESSONS,
+  buildBasicsDeck,
+  POKER_GLOSSARY,
+  type BasicsLessonId,
+  type BasicsQuestion,
+} from "@/lib/games/pokerGame/basicsLessons";
+import {
   formatCardShort,
   formatHandNotation,
   type PokerCard,
@@ -68,23 +75,28 @@ const MODE_OPTIONS: readonly {
   desc: string;
 }[] = [
   {
+    id: "basics",
+    label: "1. Poker Basics (Lessons)",
+    desc: "Start here! Plain-English lessons on bb, Eq, EV, hand ranks, and pot odds.",
+  },
+  {
     id: "pot_odds",
-    label: "Odds & EV Calc",
+    label: "2. Odds & EV Calc",
     desc: "Clean outs, Rule of 2 & 4, pot odds, and exact Call/Raise EV math.",
   },
   {
     id: "preflop_gto",
-    label: "Preflop Ranges",
+    label: "3. Preflop Ranges",
     desc: "6-max 100 bb RFI, 3-bet, and 4-bet spots with 13×13 range charts.",
   },
   {
     id: "postflop_spot",
-    label: "Postflop Decisions",
+    label: "4. Postflop Decisions",
     desc: "Bluff-catching, MDF, blockers, river sizing, and flop c-bet strategy.",
   },
   {
     id: "live_table",
-    label: "Live Table",
+    label: "5. Live Table",
     desc: "Heads-up 100 bb play vs AI archetypes with post-hand EV audits.",
   },
 ] as const;
@@ -163,6 +175,7 @@ interface PostflopRevealState {
 
 export function PokerGame({
   stats,
+  showTimingBar,
   onSessionComplete,
   onActiveChange,
   announce,
@@ -174,7 +187,8 @@ export function PokerGame({
   const customBetId = `${uid}-custom-bet`;
 
   const [screen, setScreen] = useState<Screen>("setup");
-  const [mode, setMode] = useState<PokerMode>("pot_odds");
+  const [mode, setMode] = useState<PokerMode>("basics");
+  const [basicsLessonId, setBasicsLessonId] = useState<BasicsLessonId>("all");
   const [difficultyKey, setDifficultyKey] =
     useState<PokerDifficultyKey>("medium");
   const [customRounds, setCustomRounds] = useState(6);
@@ -184,11 +198,13 @@ export function PokerGame({
 
   const [activeConfig, setActiveConfig] = useState<{
     mode: PokerMode;
+    basicsLessonId: BasicsLessonId;
     difficulty: PokerDifficulty;
     opponentSel: OpponentSelection;
   }>({
-    mode: "pot_odds",
-    difficulty: POKER_DIFFICULTIES.medium,
+    mode: "basics",
+    basicsLessonId: "all",
+    difficulty: POKER_DIFFICULTIES.easy,
     opponentSel: "mixed",
   });
 
@@ -200,6 +216,9 @@ export function PokerGame({
   const [runningNetBb, setRunningNetBb] = useState(0);
 
   // Mode-specific round states
+  const [basicsDeck, setBasicsDeck] = useState<BasicsQuestion[]>([]);
+  const [basicsChoiceId, setBasicsChoiceId] = useState<string | null>(null);
+
   const [oddsSpot, setOddsSpot] = useState<OddsSpot | null>(null);
   const [calcInputs, setCalcInputs] = useState<Record<string, string>>({});
   const [oddsReveal, setOddsReveal] = useState<OddsRevealState | null>(null);
@@ -537,11 +556,14 @@ export function PokerGame({
       setOddsReveal(null);
       setPreflopReveal(null);
       setPostflopReveal(null);
+      setBasicsChoiceId(null);
       setCalcInputs({});
       setCustomBetText("");
       setBetError(null);
 
-      if (cfg.mode === "pot_odds") {
+      if (cfg.mode === "basics") {
+        setScreen("round");
+      } else if (cfg.mode === "pot_odds") {
         const spot = generateOddsSpot(cfg.difficulty.key, Math.random);
         setOddsSpot(spot);
         setScreen("round");
@@ -586,13 +608,85 @@ export function PokerGame({
     ],
   );
 
+  const resolveBasicsChoice = useCallback(
+    (choiceId: string, q: BasicsQuestion) => {
+      if (lockedRef.current) return;
+      lockedRef.current = true;
+      const speedSec = round2((performance.now() - roundStartRef.current) / 1000);
+      const isCorrect = choiceId === q.correctChoiceId;
+      const chosen = q.choices.find((c) => c.id === choiceId);
+      const best = q.choices.find((c) => c.id === q.correctChoiceId);
+      setBasicsChoiceId(choiceId);
+
+      appendRecordAndSync({
+        round: roundNumRef.current,
+        label: q.teachCard.headline,
+        conceptTag: q.conceptTag,
+        chosenLabel: chosen?.label ?? choiceId,
+        bestLabel: best?.label ?? q.correctChoiceId,
+        decisionCorrect: isCorrect,
+        calcCorrect: null,
+        evDeltaBb: 0,
+        netBb: isCorrect ? 1 : 0,
+        speedSec,
+        note: q.explanation,
+      });
+
+      announce(
+        isCorrect
+          ? `Correct! ${q.explanation}`
+          : `Good try — the answer is ${best?.label ?? ""}.`,
+      );
+    },
+    [announce, appendRecordAndSync],
+  );
+
   const startGame = useCallback(() => {
+    if (mode === "basics") {
+      const deck = buildBasicsDeck(basicsLessonId, Math.random);
+      const lessonMeta =
+        basicsLessonId === "all"
+          ? null
+          : BASICS_LESSONS.find((l) => l.id === basicsLessonId);
+      const resolved: PokerDifficulty = {
+        key: "easy",
+        label: lessonMeta ? lessonMeta.shortLabel : "All 6 Lessons",
+        rounds: deck.length,
+        timeLimitSec: 0,
+        showLiveHints: true,
+      };
+      const nextCfg = {
+        mode,
+        basicsLessonId,
+        difficulty: resolved,
+        opponentSel,
+      };
+      cfgRef.current = nextCfg;
+      setActiveConfig(nextCfg);
+      setBasicsDeck(deck);
+      setBasicsChoiceId(null);
+
+      const newSession = createPokerSession("basics", resolved);
+      sessionRef.current = newSession;
+      sessionSavedRef.current = false;
+      setSessionSnapshot(newSession);
+      setRunningNetBb(0);
+      setOddsSpot(null);
+      setPreflopSpot(null);
+      setPostflopSpot(null);
+      setLiveHand(null);
+
+      onActiveChange(true);
+      startRound(1);
+      return;
+    }
+
     const resolved = resolvePokerDifficulty(difficultyKey, {
       rounds: customRounds,
       timeLimitSec: customTime,
       showLiveHints: customHints,
     });
-    const nextCfg = { mode, difficulty: resolved, opponentSel };
+    const nextCfg = { mode, basicsLessonId, difficulty: resolved, opponentSel };
     cfgRef.current = nextCfg;
     setActiveConfig(nextCfg);
 
@@ -601,6 +695,8 @@ export function PokerGame({
     sessionSavedRef.current = false;
     setSessionSnapshot(newSession);
     setRunningNetBb(0);
+    setBasicsDeck([]);
+    setBasicsChoiceId(null);
     setOddsSpot(null);
     setPreflopSpot(null);
     setPostflopSpot(null);
@@ -609,6 +705,7 @@ export function PokerGame({
     onActiveChange(true);
     startRound(1);
   }, [
+    basicsLessonId,
     customHints,
     customRounds,
     customTime,
@@ -676,7 +773,20 @@ export function PokerGame({
         return;
       }
 
-      if (activeConfig.mode === "preflop_gto" && preflopSpot) {
+      if (activeConfig.mode === "basics") {
+        const q = basicsDeck[roundNum - 1];
+        if (!q) return;
+        if (basicsChoiceId === null) {
+          const idx = Number(e.key) - 1;
+          if (Number.isInteger(idx) && idx >= 0 && idx < q.choices.length) {
+            e.preventDefault();
+            resolveBasicsChoice(q.choices[idx].id, q);
+          }
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          handleNext();
+        }
+      } else if (activeConfig.mode === "preflop_gto" && preflopSpot) {
         if (!preflopReveal) {
           const k = e.key.toLowerCase();
           if (k === "f") {
@@ -716,6 +826,8 @@ export function PokerGame({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeConfig.mode,
+    basicsChoiceId,
+    basicsDeck,
     handleNext,
     liveHand,
     oddsReveal,
@@ -723,8 +835,10 @@ export function PokerGame({
     postflopSpot,
     preflopReveal,
     preflopSpot,
+    resolveBasicsChoice,
     resolvePostflopDecision,
     resolvePreflopDecision,
+    roundNum,
     screen,
   ]);
 
@@ -764,37 +878,79 @@ export function PokerGame({
             </div>
           </fieldset>
 
-          <fieldset className="control-group">
-            <legend>Difficulty</legend>
-            <div className="badge-row">
-              {DIFF_ORDER.map((key) => (
-                <div key={key} className="choice-chip">
+          {mode === "basics" ? (
+            <fieldset className="control-group">
+              <legend>Choose a Lesson</legend>
+              <div className="badge-row">
+                <div className="choice-chip">
                   <input
                     type="radio"
-                    name={`${uid}-diff`}
-                    id={`${uid}-diff-${key}`}
-                    checked={difficultyKey === key}
-                    onChange={() => setDifficultyKey(key)}
+                    name={`${uid}-lesson`}
+                    id={`${uid}-lesson-all`}
+                    checked={basicsLessonId === "all"}
+                    onChange={() => setBasicsLessonId("all")}
                   />
-                  <label htmlFor={`${uid}-diff-${key}`}>
-                    {DIFF_LABELS[key]}
+                  <label htmlFor={`${uid}-lesson-all`}>
+                    All 6 Lessons (Guided)
                   </label>
                 </div>
-              ))}
-            </div>
-            {difficultyKey !== "custom" && (
-              <p className="hint" style={{ marginBlockStart: "0.4rem" }}>
-                {POKER_DIFFICULTIES[difficultyKey].rounds}{" "}
-                {mode === "live_table" ? "hands" : "spots"} ·{" "}
-                {mode === "live_table"
-                  ? "Untimed"
-                  : `${POKER_DIFFICULTIES[difficultyKey].timeLimitSec}s / spot`}
-                {POKER_DIFFICULTIES[difficultyKey].showLiveHints
-                  ? " · Live hints on"
-                  : ""}
+                {BASICS_LESSONS.map((lesson) => (
+                  <div key={lesson.id} className="choice-chip">
+                    <input
+                      type="radio"
+                      name={`${uid}-lesson`}
+                      id={`${uid}-lesson-${lesson.id}`}
+                      checked={basicsLessonId === lesson.id}
+                      onChange={() => setBasicsLessonId(lesson.id)}
+                    />
+                    <label htmlFor={`${uid}-lesson-${lesson.id}`}>
+                      {lesson.shortLabel}
+                    </label>
+                  </div>
+                ))}
+              </div>
+              <p className="hint" style={{ marginBlockStart: "0.45rem" }}>
+                {basicsLessonId === "all"
+                  ? "12 quick questions walking from blinds & bb → hand ranks → 3-bet → Equity (Eq) → Pot Odds → EV. Untimed with a teach card on every step."
+                  : `${
+                      BASICS_LESSONS.find((l) => l.id === basicsLessonId)?.desc ?? ""
+                    } (4 untimed questions with teach cards.)`}
               </p>
-            )}
-          </fieldset>
+            </fieldset>
+          ) : (
+            <fieldset className="control-group">
+              <legend>Difficulty</legend>
+              <div className="badge-row">
+                {DIFF_ORDER.map((key) => (
+                  <div key={key} className="choice-chip">
+                    <input
+                      type="radio"
+                      name={`${uid}-diff`}
+                      id={`${uid}-diff-${key}`}
+                      checked={difficultyKey === key}
+                      onChange={() => setDifficultyKey(key)}
+                    />
+                    <label htmlFor={`${uid}-diff-${key}`}>
+                      {DIFF_LABELS[key]}
+                    </label>
+                  </div>
+                ))}
+              </div>
+              {difficultyKey !== "custom" && (
+                <p className="hint" style={{ marginBlockStart: "0.4rem" }}>
+                  {POKER_DIFFICULTIES[difficultyKey].rounds}{" "}
+                  {mode === "live_table" ? "hands" : "spots"} ·{" "}
+                  {mode === "live_table" ||
+                  POKER_DIFFICULTIES[difficultyKey].timeLimitSec === 0
+                    ? "Untimed"
+                    : `${POKER_DIFFICULTIES[difficultyKey].timeLimitSec}s / spot`}
+                  {POKER_DIFFICULTIES[difficultyKey].showLiveHints
+                    ? " · Live hints on"
+                    : ""}
+                </p>
+              )}
+            </fieldset>
+          )}
 
           {mode === "live_table" && (
             <fieldset className="control-group">
@@ -821,7 +977,7 @@ export function PokerGame({
             </fieldset>
           )}
 
-          {difficultyKey === "custom" && (
+          {mode !== "basics" && difficultyKey === "custom" && (
             <div className="divider-top stack-md">
               <div className="range-row">
                 <div className="range-head">
@@ -886,7 +1042,8 @@ export function PokerGame({
               className="btn btn-primary"
               onClick={startGame}
             >
-              <Zap size={16} aria-hidden="true" /> Start Game
+              <Zap size={16} aria-hidden="true" />{" "}
+              {mode === "basics" ? "Start Lesson" : "Start Game"}
             </button>
           </div>
         </section>
@@ -923,6 +1080,33 @@ export function PokerGame({
               </div>
             </div>
           </section>
+
+          <details className="disclosure-panel" open={mode === "basics"}>
+            <summary>
+              <span>Plain-English Glossary (bb, Eq, EV…)</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </summary>
+            <div className="disclosure-body">
+              <div className="poker-glossary-list">
+                {POKER_GLOSSARY.map((entry) => (
+                  <div key={entry.term} className="poker-glossary-item">
+                    <div>
+                      <strong className="mono">{entry.term}</strong>{" "}
+                      <span className="hint">— {entry.standsFor}</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                      {entry.plainEnglish}
+                    </p>
+                    <p className="hint" style={{ margin: 0 }}>
+                      e.g. {entry.example}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </details>
 
           <details className="disclosure-panel">
             <summary>
@@ -1016,6 +1200,11 @@ export function PokerGame({
   if (screen === "round") {
     const modeLabel =
       MODE_OPTIONS.find((m) => m.id === activeConfig.mode)?.label ?? "Poker Lab";
+    const currentBasicsQ =
+      activeConfig.mode === "basics" ? basicsDeck[roundNum - 1] ?? null : null;
+    const basicsAnswered = basicsChoiceId !== null;
+    const basicsCorrect =
+      currentBasicsQ !== null && basicsChoiceId === currentBasicsQ.correctChoiceId;
 
     const renderBoardRow = (cards: readonly PokerCard[], maxSlots = 5) => (
       <div className="poker-cards-row">
@@ -1054,12 +1243,172 @@ export function PokerGame({
           </button>
         </div>
 
-        {activeConfig.mode !== "live_table" && (
-          <GameTimerBar
-            limit={activeConfig.difficulty.timeLimitSec}
-            remaining={timeRemaining}
-            label="Poker Lab round time"
-          />
+        {showTimingBar &&
+          activeConfig.mode !== "basics" &&
+          activeConfig.mode !== "live_table" && (
+            <GameTimerBar
+              limit={activeConfig.difficulty.timeLimitSec}
+              remaining={timeRemaining}
+              label="Poker Lab round time"
+            />
+          )}
+
+        {/* ------------------ MODE 0: POKER BASICS (LESSONS) ------------------ */}
+        {activeConfig.mode === "basics" && currentBasicsQ && (
+          <section className="panel stack-lg">
+            <div className="poker-lesson-card">
+              <div className="badge-row">
+                <span className="status-pill is-neutral">
+                  Lesson {currentBasicsQ.lessonNumber} of 6 · {currentBasicsQ.lessonTitle}
+                </span>
+              </div>
+              <h3 style={{ margin: 0, fontSize: "1.05rem" }}>
+                {currentBasicsQ.teachCard.headline}
+              </h3>
+              <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                {currentBasicsQ.teachCard.explanation}
+              </p>
+              {currentBasicsQ.teachCard.keyFormula && (
+                <div className="poker-formula-pill mono">
+                  {currentBasicsQ.teachCard.keyFormula}
+                </div>
+              )}
+              <p className="hint" style={{ margin: 0 }}>
+                <strong>Example:</strong> {currentBasicsQ.teachCard.example}
+              </p>
+            </div>
+
+            {(currentBasicsQ.highlightSeats ||
+              currentBasicsQ.board ||
+              currentBasicsQ.heroCards ||
+              currentBasicsQ.villainCards) && (
+              <div className="poker-table-stage">
+                {currentBasicsQ.highlightSeats && (
+                  <div className="poker-seat-ring" aria-label="6-max table positions">
+                    {SIX_MAX_POSITIONS.map((pos) => {
+                      const isHero = pos === currentBasicsQ.highlightSeats?.hero;
+                      const isVillain = pos === currentBasicsQ.highlightSeats?.villain;
+                      return (
+                        <div
+                          key={pos}
+                          className={`poker-seat-pill${isHero ? " is-hero" : isVillain ? " is-villain" : ""}`}
+                        >
+                          <span>{pos}</span>
+                          <span style={{ fontSize: "0.62rem", fontWeight: 500 }}>
+                            {isHero ? "YOU" : isVillain ? "VIL" : "—"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {currentBasicsQ.board && (
+                  <div className="poker-hand-group">
+                    <span className="hud-label">Community Board</span>
+                    {renderBoardRow(currentBasicsQ.board, 5)}
+                  </div>
+                )}
+
+                {(currentBasicsQ.heroCards || currentBasicsQ.villainCards) && (
+                  <div className="poker-hands-split">
+                    {currentBasicsQ.heroCards && (
+                      <div className="poker-hand-group">
+                        <span className="hud-label">Your Hand</span>
+                        <div className="poker-cards-row">
+                          {currentBasicsQ.heroCards.map((c) => (
+                            <PlayingTile
+                              key={c.id}
+                              unit={toCardTile(c)}
+                              variant="compact"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {currentBasicsQ.villainCards && (
+                      <div className="poker-hand-group">
+                        <span className="hud-label">Villain&apos;s Hand</span>
+                        <div className="poker-cards-row">
+                          {currentBasicsQ.villainCards.map((c) => (
+                            <PlayingTile
+                              key={c.id}
+                              unit={toCardTile(c)}
+                              variant="compact"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="stack-md">
+              <p style={{ margin: 0, fontWeight: 600, fontSize: "1rem" }}>
+                {currentBasicsQ.prompt}
+              </p>
+
+              <div className="poker-choice-list">
+                {currentBasicsQ.choices.map((c, idx) => {
+                  const isPicked = basicsChoiceId === c.id;
+                  const isRight = c.id === currentBasicsQ.correctChoiceId;
+                  const stateCls = basicsAnswered
+                    ? isRight
+                      ? " is-correct"
+                      : isPicked
+                        ? " is-wrong"
+                        : ""
+                    : "";
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={basicsAnswered}
+                      className={`poker-choice-btn${stateCls}`}
+                      onClick={() => resolveBasicsChoice(c.id, currentBasicsQ)}
+                    >
+                      <span className="mcq-key-badge mono">{idx + 1}</span>
+                      <span>{c.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {basicsAnswered && (
+                <div className="stack-md">
+                  <div
+                    className={`feedback-banner ${basicsCorrect ? "feedback-ok" : "feedback-warn"}`}
+                    role="status"
+                  >
+                    {basicsCorrect ? (
+                      <CheckCircle2 size={16} aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle size={16} aria-hidden="true" />
+                    )}
+                    <span>
+                      {basicsCorrect ? "Spot on! (+1 bb)" : "Good try — see why below:"}
+                    </span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                    {currentBasicsQ.explanation}
+                  </p>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={handleNext}
+                    >
+                      {roundNum >= activeConfig.difficulty.rounds
+                        ? "Finish Lesson"
+                        : "Next Question"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
         )}
 
         {/* ------------------ MODE 1: ODDS & EV CALC ------------------ */}
@@ -1238,7 +1587,7 @@ export function PokerGame({
                     <strong className="mono">{oddsSpot.exactEquityPct}%</strong>
                   </div>
                   <div className="poker-metric-box">
-                    <span className="hud-label">Required Eq</span>
+                    <span className="hud-label">Required Equity</span>
                     <strong className="mono">
                       {oddsSpot.requiredEquityPct}% ({oddsSpot.potOddsRatioStr})
                     </strong>
@@ -1599,7 +1948,7 @@ export function PokerGame({
                   </div>
                   {postflopSpot.metrics.requiredEquityPct !== null && (
                     <div className="poker-metric-box">
-                      <span className="hud-label">Pot Odds Need</span>
+                      <span className="hud-label">Required Equity</span>
                       <strong className="mono">
                         {postflopSpot.metrics.requiredEquityPct}%
                       </strong>
@@ -1945,6 +2294,32 @@ export function PokerGame({
               );
             })()}
           </section>
+        )}
+
+        {activeConfig.mode !== "basics" && (
+          <details className="disclosure-panel">
+            <summary>
+              <span>Need a term? Quick Glossary (bb, Eq, EV, 3-Bet…)</span>
+              <span className="disclosure-chevron" aria-hidden="true">
+                <ChevronDown size={16} />
+              </span>
+            </summary>
+            <div className="disclosure-body">
+              <div className="poker-glossary-list">
+                {POKER_GLOSSARY.map((entry) => (
+                  <div key={entry.term} className="poker-glossary-item">
+                    <div>
+                      <strong className="mono">{entry.term}</strong>{" "}
+                      <span className="hint">— {entry.standsFor}</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                      {entry.plainEnglish}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </details>
         )}
       </div>
     );

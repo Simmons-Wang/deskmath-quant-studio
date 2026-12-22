@@ -118,6 +118,7 @@ export function DeskMathStudio() {
     voiceName: "",
     soundEnabled: true,
     cloudTtsEnabled: false,
+    showTimingBar: false,
     aiProvider: "builtin",
     geminiPrimaryModel: "gemini-2.5-flash",
     geminiLiteModel: "gemini-2.5-flash-lite",
@@ -329,6 +330,19 @@ export function DeskMathStudio() {
       setIsInstalling(false);
     }
   };
+
+  const handleToggleTimingBar = useCallback(async (next: boolean) => {
+    setSettings((prev) => ({ ...prev, showTimingBar: next }));
+    try {
+      const updated = await api.updateSettings({ showTimingBar: next });
+      setSettings(updated);
+      announce(next ? "Timing bar enabled." : "Timing bar hidden.");
+    } catch (err) {
+      setBackendError(
+        err instanceof Error ? err.message : "Failed to save timing bar preference",
+      );
+    }
+  }, [announce]);
 
   const requestViewChange = useCallback(
     (next: NavViewId) => {
@@ -641,6 +655,7 @@ export function DeskMathStudio() {
             }}
             onStartMistakeReplay={handleStartMistakeReplay}
             onStartPatternFocus={handleStartPatternFocus}
+            onToggleTimingBar={handleToggleTimingBar}
             onActiveChange={setIsDrillRunning}
             announce={announce}
           />
@@ -649,6 +664,8 @@ export function DeskMathStudio() {
         {activeView === "games" && (
           <GamesHub
             gameStats={gameStats}
+            showTimingBar={settings.showTimingBar}
+            onToggleTimingBar={handleToggleTimingBar}
             onStatsRefreshed={setGameStats}
             onActiveChange={setIsGameRunning}
             announce={announce}

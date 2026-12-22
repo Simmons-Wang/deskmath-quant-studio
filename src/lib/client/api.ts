@@ -121,6 +121,7 @@ export const api = {
     voiceName?: string;
     soundEnabled?: boolean;
     cloudTtsEnabled?: boolean;
+    showTimingBar?: boolean;
     aiProvider?: CoachProvider;
     geminiPrimaryModel?: string;
     geminiLiteModel?: string;

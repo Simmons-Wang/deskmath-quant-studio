@@ -19,6 +19,8 @@ import { TradingGame } from "./TradingGame";
 
 interface GamesHubProps {
   gameStats: GameStatsSummary;
+  showTimingBar: boolean;
+  onToggleTimingBar: (show: boolean) => void;
   onStatsRefreshed: (summary: GameStatsSummary) => void;
   onActiveChange: (active: boolean) => void;
   announce: (msg: string) => void;
@@ -26,6 +28,8 @@ interface GamesHubProps {
 
 export function GamesHub({
   gameStats,
+  showTimingBar,
+  onToggleTimingBar,
   onStatsRefreshed,
   onActiveChange,
   announce,
@@ -178,12 +182,28 @@ export function GamesHub({
   return (
     <div className="stack-lg">
       <div className="games-hub-header">
-        <div>
-          <h2 className="view-title">Trading Games Suite</h2>
-          <p className="view-sub">
-            ETF arbitrage, two-way markets, pit trading, and poker EV &amp;
-            strategy.
-          </p>
+        <div className="games-hub-top-row">
+          <div>
+            <h2 className="view-title">Trading Games Suite</h2>
+            <p className="view-sub">
+              ETF arbitrage, two-way markets, pit trading, and poker EV &amp;
+              strategy.
+            </p>
+          </div>
+          {!isGameActive && (
+            <label
+              htmlFor={`${uid}-timing-bar`}
+              className="games-timing-toggle"
+            >
+              <input
+                id={`${uid}-timing-bar`}
+                type="checkbox"
+                checked={showTimingBar}
+                onChange={(e) => onToggleTimingBar(e.target.checked)}
+              />
+              <span>Show timing bar</span>
+            </label>
+          )}
         </div>
 
         <div
@@ -230,6 +250,7 @@ export function GamesHub({
           {activeGame === "etf_arbitrage" && (
             <EtfArbitrageGame
               stats={gameStats.byGame.etf_arbitrage}
+              showTimingBar={showTimingBar}
               onSessionComplete={handleSessionComplete}
               onActiveChange={handleChildActiveChange}
               announce={announce}
@@ -238,6 +259,7 @@ export function GamesHub({
           {activeGame === "market_game" && (
             <MarketGame
               stats={gameStats.byGame.market_game}
+              showTimingBar={showTimingBar}
               onSessionComplete={handleSessionComplete}
               onActiveChange={handleChildActiveChange}
               announce={announce}
@@ -246,6 +268,7 @@ export function GamesHub({
           {activeGame === "trading_game" && (
             <TradingGame
               stats={gameStats.byGame.trading_game}
+              showTimingBar={showTimingBar}
               onSessionComplete={handleSessionComplete}
               onActiveChange={handleChildActiveChange}
               announce={announce}
@@ -254,6 +277,7 @@ export function GamesHub({
           {activeGame === "poker_ev" && (
             <PokerGame
               stats={gameStats.byGame.poker_ev}
+              showTimingBar={showTimingBar}
               onSessionComplete={handleSessionComplete}
               onActiveChange={handleChildActiveChange}
               announce={announce}

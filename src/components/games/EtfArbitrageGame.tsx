@@ -56,6 +56,7 @@ const QUICK_UNITS = [1, 5, 10, 20];
 
 export function EtfArbitrageGame({
   stats,
+  showTimingBar,
   onSessionComplete,
   onActiveChange,
   announce,
@@ -663,11 +664,13 @@ export function EtfArbitrageGame({
           </button>
         </div>
 
-        <GameTimerBar
-          limit={difficulty.timePerRound}
-          remaining={timeRemaining}
-          label="ETF round time remaining"
-        />
+        {showTimingBar && (
+          <GameTimerBar
+            limit={difficulty.timePerRound}
+            remaining={timeRemaining}
+            label="ETF round time remaining"
+          />
+        )}
 
         {currentRound.event && !resolved && (
           <div

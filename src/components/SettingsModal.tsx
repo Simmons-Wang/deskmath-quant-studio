@@ -40,7 +40,7 @@ export function SettingsModal(props: SettingsModalProps) {
       wide
     >
       <SettingsFormBody
-        key={`${String(open)}-${settings.targetMs}-${settings.speechRate}-${settings.aiProvider}-${String(settings.hasApiKey)}-${String(settings.cloudTtsEnabled)}`}
+        key={`${String(open)}-${settings.targetMs}-${settings.speechRate}-${settings.aiProvider}-${String(settings.hasApiKey)}-${String(settings.cloudTtsEnabled)}-${String(settings.showTimingBar)}`}
         {...props}
         requestClose={onClose}
       />
@@ -67,6 +67,7 @@ function SettingsFormBody({
   const [voiceName, setVoiceName] = useState(settings.voiceName);
   const [soundEnabled, setSoundEnabled] = useState(settings.soundEnabled);
   const [cloudTtsEnabled, setCloudTtsEnabled] = useState(settings.cloudTtsEnabled);
+  const [showTimingBar, setShowTimingBar] = useState(settings.showTimingBar);
   const [aiProvider, setAiProvider] = useState(settings.aiProvider);
   const [geminiPrimaryModel, setGeminiPrimaryModel] = useState(
     settings.geminiPrimaryModel,
@@ -157,6 +158,7 @@ function SettingsFormBody({
         voiceName,
         soundEnabled,
         cloudTtsEnabled,
+        showTimingBar,
         aiProvider,
         geminiPrimaryModel,
         geminiLiteModel,
@@ -298,6 +300,25 @@ function SettingsFormBody({
             onChange={(e) => setSoundEnabled(e.target.checked)}
           />
           Play tactile audio cues on hit / miss
+        </label>
+
+        <label
+          htmlFor="set-show-timing-bar"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.55rem",
+            cursor: "pointer",
+            fontSize: "0.875rem",
+          }}
+        >
+          <input
+            id="set-show-timing-bar"
+            type="checkbox"
+            checked={showTimingBar}
+            onChange={(e) => setShowTimingBar(e.target.checked)}
+          />
+          Show timing bar during drills and games
         </label>
       </div>
 

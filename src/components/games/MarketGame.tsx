@@ -88,6 +88,7 @@ function toTileUnit(gameId: MarketGameId, unit: MarketUnit): TileUnit {
 
 export function MarketGame({
   stats,
+  showTimingBar,
   onSessionComplete,
   onActiveChange,
   announce,
@@ -1108,11 +1109,13 @@ export function MarketGame({
           </button>
         </div>
 
-        <GameTimerBar
-          limit={cfg.timeLimit}
-          remaining={timeRemaining}
-          label="Two-Way Market round time"
-        />
+        {showTimingBar && (
+          <GameTimerBar
+            limit={cfg.timeLimit}
+            remaining={timeRemaining}
+            label="Two-Way Market round time"
+          />
+        )}
 
         <section className="panel stack-lg">
           <div className="playing-tile-strip">

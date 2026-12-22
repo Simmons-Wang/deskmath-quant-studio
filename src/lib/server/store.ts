@@ -52,6 +52,7 @@ interface StoredSettingsRaw {
   voiceName: string;
   soundEnabled: boolean;
   cloudTtsEnabled: boolean;
+  showTimingBar: boolean;
   aiProvider: CoachProvider;
   geminiPrimaryModel: string;
   geminiLiteModel: string;
@@ -81,6 +82,7 @@ export interface SettingsPatch {
   voiceName?: string;
   soundEnabled?: boolean;
   cloudTtsEnabled?: boolean;
+  showTimingBar?: boolean;
   aiProvider?: CoachProvider;
   geminiPrimaryModel?: string;
   geminiLiteModel?: string;
@@ -181,6 +183,7 @@ function defaultRawSettings(): StoredSettingsRaw {
         ? false
         : process.env.GCP_TTS_ENABLED === "true" ||
           process.env.STORAGE_BACKEND === "gcp",
+    showTimingBar: false,
     aiProvider: envKey ? "gemini" : "builtin",
     geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL ?? "gemini-2.5-flash",
     geminiLiteModel: process.env.GEMINI_LITE_MODEL ?? "gemini-2.5-flash-lite",
@@ -199,6 +202,7 @@ function toPublicSettings(
     voiceName: raw.voiceName,
     soundEnabled: raw.soundEnabled,
     cloudTtsEnabled: raw.cloudTtsEnabled,
+    showTimingBar: Boolean(raw.showTimingBar),
     aiProvider: raw.aiProvider,
     geminiPrimaryModel: raw.geminiPrimaryModel,
     geminiLiteModel: raw.geminiLiteModel,
@@ -227,6 +231,9 @@ function applySettingsPatch(
   }
   if (patch.cloudTtsEnabled !== undefined) {
     next.cloudTtsEnabled = patch.cloudTtsEnabled;
+  }
+  if (patch.showTimingBar !== undefined) {
+    next.showTimingBar = patch.showTimingBar;
   }
   if (patch.aiProvider !== undefined) {
     next.aiProvider = patch.aiProvider;

@@ -103,6 +103,7 @@ function outcomeCopy(quality: "good" | "unlucky" | "poor") {
 
 export function TradingGame({
   stats,
+  showTimingBar,
   onSessionComplete,
   onActiveChange,
   announce,
@@ -1604,13 +1605,15 @@ export function TradingGame({
           )}
 
           <div className="game-footer-bar">
-            <div style={{ flex: "1 1 220px" }}>
-              <GameTimerBar
-                limit={difficulty.timeToAnswer}
-                remaining={timeRemaining}
-                label="Trading Game timer"
-              />
-            </div>
+            {showTimingBar && (
+              <div style={{ flex: "1 1 220px" }}>
+                <GameTimerBar
+                  limit={difficulty.timeToAnswer}
+                  remaining={timeRemaining}
+                  label="Trading Game timer"
+                />
+              </div>
+            )}
             <span className="mono">
               Budget:{" "}
               {!difficulty.showBalance ? (

@@ -1,4 +1,5 @@
 export type PokerMode =
+  | "basics"
   | "pot_odds"
   | "preflop_gto"
   | "postflop_spot"
@@ -22,7 +23,7 @@ export const POKER_DIFFICULTIES: Record<
     key: "easy",
     label: "Easy",
     rounds: 6,
-    timeLimitSec: 45,
+    timeLimitSec: 0,
     showLiveHints: true,
   },
   medium: {

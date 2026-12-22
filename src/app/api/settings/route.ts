@@ -37,6 +37,8 @@ export async function PUT(request: Request) {
       typeof body.cloudTtsEnabled === "boolean"
         ? body.cloudTtsEnabled
         : undefined,
+    showTimingBar:
+      typeof body.showTimingBar === "boolean" ? body.showTimingBar : undefined,
     aiProvider:
       body.aiProvider === "builtin" || body.aiProvider === "gemini"
         ? body.aiProvider

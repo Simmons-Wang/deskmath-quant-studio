@@ -207,6 +207,7 @@ async function main() {
       await iphonePage
         .getByRole("button", { name: "Toggle negative sign" })
         .waitFor();
+      assert.equal(await iphonePage.locator(".pace-track").count(), 0);
       await assertNoHorizontalOverflow(iphonePage, "iPhone Active Drill");
 
       // Focus Mode on mobile hides bottom .app-nav & uses compact 1-line status bar
@@ -379,9 +380,10 @@ async function main() {
         fullPage: true,
       });
 
-      // ETF Arbitrage: start game -> verify mobile Focus Mode + live masked NAV -> Skip -> reveal -> Quit
+      // ETF Arbitrage: start game -> verify mobile Focus Mode + live masked NAV + timing bar hidden by default -> Skip -> reveal -> Quit
       await iphonePage.getByRole("button", { name: /Start Game/i }).tap();
       await iphonePage.getByText("Hidden until submitted").waitFor({ timeout: 5_000 });
+      assert.equal(await iphonePage.locator(".game-timer-row").count(), 0);
       assert.equal(
         await iphonePage
           .locator("nav.app-nav")
@@ -453,22 +455,43 @@ async function main() {
         fullPage: true,
       });
 
-      // Poker Lab (iPhone 390x844): Preflop Ranges, 3-spot Custom run + 13x13 matrix reveal
+      // Poker Lab (iPhone 390x844): default Basics Lesson 1 (Blinds & bb) + Preflop Ranges 13x13 matrix
       await iphonePage.getByRole("tab", { name: "Poker Lab" }).tap();
       await iphonePage
         .getByRole("heading", { name: "Poker Lab" })
         .waitFor();
+      await iphonePage.getByLabel("1. Blinds & bb").check();
+      await iphonePage.getByRole("button", { name: /Start Lesson/i }).tap();
+      await iphonePage.locator(".poker-lesson-card").waitFor();
+      await iphonePage.getByText(/What does 3 bb mean/i).waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Basics Lesson");
+      await iphonePage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_08_games_poker_basics.png"),
+        fullPage: true,
+      });
+      for (let qIdx = 1; qIdx <= 4; qIdx += 1) {
+        await iphonePage.locator(".poker-choice-btn").first().tap();
+        const nextName = qIdx < 4 ? "Next Question" : "Finish Lesson";
+        await iphonePage.getByRole("button", { name: nextName }).tap();
+      }
+      await iphonePage
+        .getByRole("heading", { name: /1\. Poker Basics \(Lessons\) — Complete/i })
+        .waitFor();
+      await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Basics Summary");
+      await iphonePage.getByRole("button", { name: "Back to Setup" }).tap();
+
       await iphonePage.getByRole("button", { name: /Preflop Ranges/i }).tap();
       await iphonePage.getByLabel("Custom").check();
       await iphonePage.getByLabel("Number of Rounds").fill("3");
       await iphonePage.getByRole("button", { name: /Start Game/i }).tap();
       await iphonePage.getByText("Spot 1 of 3").waitFor();
+      assert.equal(await iphonePage.locator(".game-timer-row").count(), 0);
       await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Preflop Live");
       await iphonePage.getByRole("button", { name: /Fold/i }).first().tap();
       await iphonePage.locator(".poker-range-matrix").waitFor();
       await assertNoHorizontalOverflow(iphonePage, "iPhone Poker Range Matrix");
       await iphonePage.screenshot({
-        path: path.join(SHOTS_DIR, "iphone_08_games_poker_matrix.png"),
+        path: path.join(SHOTS_DIR, "iphone_08b_games_poker_matrix.png"),
         fullPage: true,
       });
       await iphonePage.getByRole("button", { name: "Next Spot" }).tap();
@@ -753,9 +776,10 @@ async function main() {
         .getByRole("heading", { name: "Two-Way Market" })
         .waitFor();
 
-      // Market Making validation check (bid >= ask stays on round 1 with error)
+      // Market Making validation check (bid >= ask stays on round 1 with error) + timing bar opt-in toggle check
       await pcPage.getByLabel("Market Making").check();
       await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      assert.equal(await pcPage.locator(".game-timer-row").count(), 0);
       await pcPage.getByLabel("Your Bid").fill("30");
       await pcPage.getByLabel("Your Ask").fill("20");
       await pcPage.getByRole("button", { name: "Submit Quote" }).click();
@@ -764,6 +788,13 @@ async function main() {
         .waitFor();
       await pcPage.getByText("Round 1 of").waitFor();
       await pcPage.getByRole("button", { name: "Quit" }).click();
+
+      // Enable optional timing bar -> confirm it renders -> disable back to default
+      await pcPage.getByLabel("Show timing bar", { exact: true }).check();
+      await pcPage.getByRole("button", { name: /Start Game/i }).click();
+      await pcPage.locator(".game-timer-row").waitFor();
+      await pcPage.getByRole("button", { name: "Quit" }).click();
+      await pcPage.getByLabel("Show timing bar", { exact: true }).uncheck();
 
       // Trading Game: 1-round Custom with 10s timer
       await pcPage.getByRole("tab", { name: "Trading Game" }).click();
@@ -820,10 +851,12 @@ async function main() {
       await pcPage.getByRole("heading", { name: "Poker Lab" }).waitFor();
       await assertNoHorizontalOverflow(pcPage, "PC Poker Lab Setup");
 
-      // Odds & EV Calc smoke check
+      // Odds & EV Calc smoke check (+ mid-round Quick Glossary check)
       await pcPage.getByRole("button", { name: /Odds & EV Calc/i }).click();
       await pcPage.getByRole("button", { name: /Start Game/i }).click();
       await pcPage.getByText(/Spot 1 of/i).waitFor();
+      await pcPage.locator("summary", { hasText: /Quick Glossary/i }).click();
+      await pcPage.getByText(/Big Blind/i).first().waitFor();
       await pcPage.getByRole("button", { name: /^Call /i }).first().click();
       await pcPage.getByText(/Clean Outs/i).first().waitFor();
       await assertNoHorizontalOverflow(pcPage, "PC Poker Odds Reveal");

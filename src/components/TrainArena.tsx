@@ -129,6 +129,7 @@ interface TrainArenaProps {
   onAskCoachAboutAttempt: (attemptId: string) => void;
   onStartMistakeReplay?: () => Promise<void> | void;
   onStartPatternFocus?: (patternTag: string, op: Operation) => void;
+  onToggleTimingBar?: (show: boolean) => void;
   onActiveChange?: (active: boolean) => void;
   announce: (message: string) => void;
 }
@@ -157,6 +158,7 @@ export function TrainArena({
   onAskCoachAboutAttempt,
   onStartMistakeReplay,
   onStartPatternFocus,
+  onToggleTimingBar,
   onActiveChange,
   announce,
 }: TrainArenaProps) {
@@ -1612,12 +1614,14 @@ export function TrainArena({
             </div>
           </div>
 
-          <div className="pace-track" aria-hidden="true">
-            <div
-              className={paceClass}
-              style={{ transform: `scaleX(${paceRatio.toFixed(3)})` }}
-            />
-          </div>
+          {settings.showTimingBar && (
+            <div className="pace-track" aria-hidden="true">
+              <div
+                className={paceClass}
+                style={{ transform: `scaleX(${paceRatio.toFixed(3)})` }}
+              />
+            </div>
+          )}
 
           {config.mode !== "visual" && (
             <div className="voice-stage-box">
@@ -2598,6 +2602,7 @@ export function TrainArena({
     (config.responseFormat ?? "numeric") === "mcq" ? "MCQ" : "Type Number",
     config.ranges.sub.allowNegative ? "Negatives On" : null,
     perQuestionTimeoutSec > 0 ? `${perQuestionTimeoutSec}s cutoff` : null,
+    settings.showTimingBar ? "Timing Bar On" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -2982,6 +2987,29 @@ export function TrainArena({
                 </div>
               </fieldset>
             </div>
+
+            {onToggleTimingBar && (
+              <div className="divider-top">
+                <label
+                  htmlFor="drill-show-timing-bar"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    fontSize: "0.875rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    id="drill-show-timing-bar"
+                    type="checkbox"
+                    checked={settings.showTimingBar}
+                    onChange={(e) => onToggleTimingBar(e.target.checked)}
+                  />
+                  Show live timing bar during drills and games
+                </label>
+              </div>
+            )}
           </div>
         </details>
 
