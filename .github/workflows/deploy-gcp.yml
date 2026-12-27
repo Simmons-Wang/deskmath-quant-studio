@@ -5,25 +5,36 @@ on:
   push:
     branches: ["main"]
 
+permissions:
+  contents: read
+
+# One run at a time, in push order, so an older commit can never deploy over a newer one.
+# A waiting run is replaced by a newer push, which contains its changes; a running one is never cancelled.
+concurrency:
+  group: deploy-gcp
+  cancel-in-progress: false
+
 jobs:
+  # Runs on every push to main, even when no Google Cloud project is set and the deploy is skipped.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: checks
     if: ${{ vars.GCP_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
 
@@ -31,8 +42,16 @@ jobs:
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          AUTH_REQUIRED: ${{ vars.AUTH_REQUIRED || 'false' }}
-          ALLOWED_EMAILS: ${{ vars.ALLOWED_EMAILS || '' }}
+          # Empty means the script's own defaults.
+          REGION: ${{ vars.REGION }}
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+          # Variables that are not set arrive empty, and the script then keeps the service's own value.
+          AUTH_REQUIRED: ${{ vars.AUTH_REQUIRED }}
+          ALLOWED_EMAILS: ${{ vars.ALLOWED_EMAILS }}
+          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY }}
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_PROJECT_ID }}
+          NEXT_PUBLIC_FIREBASE_APP_ID: ${{ vars.NEXT_PUBLIC_FIREBASE_APP_ID }}
         run: |
           chmod +x scripts/deploy-gcp.sh
           ./scripts/deploy-gcp.sh

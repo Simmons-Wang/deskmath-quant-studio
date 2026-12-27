@@ -6,6 +6,7 @@ node_modules
 npm-debug.log*
 .env*
 !.env.example
+gha-creds-*.json
 .agents
 .github
 .impeccable
