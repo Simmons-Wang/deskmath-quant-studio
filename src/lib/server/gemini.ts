@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
+import { DEFAULT_GEMINI_LITE_MODEL } from "@/lib/aiModels";
 import {
   analyzeProblemTrick,
   computeExpectedAnswer,
@@ -18,6 +19,7 @@ import {
   isProbPatternTag,
   mapPatternTagToProbTopic,
 } from "@/lib/probDrills";
+import { logError } from "./log";
 import type { DeskMathStore } from "./store";
 
 export interface AskCoachParams {
@@ -448,8 +450,8 @@ export async function askQuantCoach(
       config: {
         systemInstruction:
           "You are an elite quantitative trading mental-math coach (Optiver/Jane Street/SIG desk style). Give concise, concrete, left-to-right arithmetic strategies and speed drills grounded strictly in the trader telemetry JSON. Always verify intermediate arithmetic accurately. Format cleanly with markdown bullets.",
-        temperature: 0.3,
-        maxOutputTokens: 600,
+        // The limit includes thinking tokens, so a tight one returns a cut-off or empty reply.
+        maxOutputTokens: 16384,
       },
     });
 
@@ -468,6 +470,10 @@ export async function askQuantCoach(
     if (!allowFallback) {
       throw err;
     }
+    logError("Gemini coach call failed; the built-in coach answered", err, { model: chosenModel }, [
+      geminiCfg.apiKey,
+      params.question,
+    ]);
     const reason = err instanceof Error ? err.message : "Gemini API call failed";
     return {
       provider: "builtin",
@@ -487,9 +493,9 @@ export async function testGeminiConnection(params: {
   try {
     const ai = new GoogleGenAI({ apiKey: key });
     const res = await ai.models.generateContent({
-      model: params.model || "gemini-2.5-flash-lite",
+      model: params.model || DEFAULT_GEMINI_LITE_MODEL,
       contents: "Reply with exact word: READY",
-      config: { maxOutputTokens: 20, temperature: 0 },
+      config: { maxOutputTokens: 1024 },
     });
     const text = res.text?.trim() ?? "OK";
     return {
@@ -497,6 +503,7 @@ export async function testGeminiConnection(params: {
       message: `Connected to Google Gemini (${params.model}): ${text.slice(0, 32)}`,
     };
   } catch (err) {
+    logError("Gemini connection test failed", err, { model: params.model }, [key]);
     return {
       ok: false,
       message: err instanceof Error ? err.message : "Gemini connection failed.",
@@ -535,7 +542,7 @@ export async function getOrSynthesizeCloudTts(
     const client = await auth.getClient();
     const tokenRes = await client.getAccessToken();
     const token = tokenRes.token;
-    if (!token) return null;
+    if (!token) throw new Error("Google returned no access token");
 
     const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
       method: "POST",
@@ -553,22 +560,24 @@ export async function getOrSynthesizeCloudTts(
       }),
     });
 
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
     const data = (await res.json()) as { audioContent?: string };
-    if (!data.audioContent) return null;
+    if (!data.audioContent) throw new Error("The reply has no audio");
 
     const audioBuffer = Buffer.from(data.audioContent, "base64");
     try {
       await store.writeMedia(mediaPath, audioBuffer, "audio/mpeg");
-    } catch {
+    } catch (err) {
       // Non-fatal if GCS cache write fails; still return synthesized audio
+      logError("Could not cache synthesized speech", err, { mediaPath });
     }
     return {
       mediaPath,
       buffer: audioBuffer,
       contentType: "audio/mpeg",
     };
-  } catch {
+  } catch (err) {
+    logError("Cloud Text-to-Speech failed", err, { voiceName }, [text]);
     return null;
   }
 }

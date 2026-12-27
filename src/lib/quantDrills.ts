@@ -1931,6 +1931,8 @@ export function isCardDue(card: SpacedCard, nowMs = Date.now()): boolean {
   return dueMs <= nowMs;
 }
 
+const MAX_INTERVAL_DAYS = 365;
+
 export function updateSpacedCard(
   existing: SpacedCard | null,
   meta: {
@@ -1978,6 +1980,8 @@ export function updateSpacedCard(
     ef = Math.min(3.0, Number((ef + 0.1).toFixed(2)));
   }
 
+  // Without a limit, a long streak pushes the date past what Date can hold and the save fails.
+  intervalDays = Math.min(MAX_INTERVAL_DAYS, intervalDays);
   const dueAt = new Date(nowMs + intervalDays * 86_400_000).toISOString();
   return {
     key: meta.key,

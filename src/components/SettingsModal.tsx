@@ -3,8 +3,9 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, Download, Eye, EyeOff, Trash2 } from "lucide-react";
 import type { PublicSettings } from "@/lib/math";
-import { api } from "@/lib/client/api";
+import { api, hasAuthToken } from "@/lib/client/api";
 import { listEnglishVoices } from "@/lib/client/audioEngine";
+import { downloadExport } from "@/lib/client/export";
 import { attachValidationSync } from "@/lib/client/validation";
 import { NativeDialog } from "./NativeDialog";
 
@@ -27,6 +28,8 @@ interface SettingsModalProps {
   systemDark: boolean;
   onThemeChange: (pref: ThemePreference) => void;
   onDataReset: () => void;
+  /** An export or reset failed after the dialog was closed, so it cannot show the error itself. */
+  onDataError: (message: string) => void;
 }
 
 export function SettingsModal(props: SettingsModalProps) {
@@ -55,6 +58,7 @@ function SettingsFormBody({
   systemDark,
   onThemeChange,
   onDataReset,
+  onDataError,
   requestClose,
 }: SettingsModalProps & { requestClose: () => void }) {
   const uid = useId();
@@ -86,6 +90,22 @@ function SettingsFormBody({
     message: string;
   } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const showDataError = (what: string, err: unknown) => {
+    const message = `${what}: ${err instanceof Error ? err.message : "please try again."}`;
+    if (mountedRef.current) setFormError(message);
+    else onDataError(message);
+  };
 
   useEffect(() => {
     const form = formRef.current;
@@ -151,6 +171,7 @@ function SettingsFormBody({
     }
 
     setSaving(true);
+    setFormError(null);
     try {
       const updated = await api.updateSettings({
         targetMs: Number.parseInt(targetMs, 10),
@@ -160,12 +181,19 @@ function SettingsFormBody({
         cloudTtsEnabled,
         showTimingBar,
         aiProvider,
-        geminiPrimaryModel,
-        geminiLiteModel,
+        // Sent only when edited here: a tab opened before a deploy would otherwise pin the old default.
+        geminiPrimaryModel:
+          geminiPrimaryModel === settings.geminiPrimaryModel
+            ? undefined
+            : geminiPrimaryModel,
+        geminiLiteModel:
+          geminiLiteModel === settings.geminiLiteModel ? undefined : geminiLiteModel,
         geminiApiKey: apiKeyInput.trim() ? apiKeyInput.trim() : undefined,
       });
       onSettingsUpdated(updated);
       requestClose();
+    } catch (err) {
+      showDataError("Settings not saved", err);
     } finally {
       setSaving(false);
     }
@@ -187,6 +215,38 @@ function SettingsFormBody({
       });
     } finally {
       setTestingAi(false);
+    }
+  };
+
+  const handleExportClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    // Without sign-in the plain link does the job, and works best on iPhone.
+    if (!hasAuthToken()) return;
+    e.preventDefault();
+    setFormError(null);
+    try {
+      await downloadExport();
+    } catch (err) {
+      showDataError("Export failed", err);
+    }
+  };
+
+  const handleReset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    setFormError(null);
+    try {
+      await api.resetTrainingData();
+    } catch (err) {
+      showDataError("Reset did not finish", err);
+      return;
+    } finally {
+      setResetting(false);
+    }
+    onDataReset();
+    // If the dialog was closed and reopened meanwhile, leave the new one alone.
+    if (mountedRef.current) {
+      setConfirmReset(false);
+      requestClose();
     }
   };
 
@@ -537,7 +597,12 @@ function SettingsFormBody({
                 : "Local JSON (.local-data)"}
             </p>
           </div>
-          <a className="btn btn-sm" href="/api/export" download="deskmath-export.json">
+          <a
+            className="btn btn-sm"
+            href="/api/export"
+            download="deskmath-export.json"
+            onClick={(e) => void handleExportClick(e)}
+          >
             <Download size={14} aria-hidden="true" /> Export JSON Backup
           </a>
         </div>
@@ -578,19 +643,21 @@ function SettingsFormBody({
                 type="button"
                 className="btn btn-sm btn-danger"
                 aria-describedby="reset-confirm-desc"
-                onClick={async () => {
-                  await api.resetTrainingData();
-                  setConfirmReset(false);
-                  onDataReset();
-                  requestClose();
-                }}
+                aria-disabled={resetting ? "true" : undefined}
+                onClick={() => void handleReset()}
               >
-                Confirm Wipe All Data
+                {resetting ? "Wiping…" : "Confirm Wipe All Data"}
               </button>
             </div>
           )}
         </div>
       </div>
+
+      {formError && (
+        <div className="feedback-banner feedback-err" role="alert">
+          <span>{formError}</span>
+        </div>
+      )}
 
       <div className="dialog-footer">
         <button type="button" className="btn" onClick={requestClose}>
