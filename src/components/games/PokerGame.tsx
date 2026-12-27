@@ -65,6 +65,7 @@ import { fmtBb, pnlToneClass } from "./format";
 import { GameTimerBar } from "./GameTimerBar";
 import { PlayingTile, type TileUnit } from "./PlayingTile";
 import type { GameComponentProps } from "./types";
+import { useGameTimer } from "./useGameTimer";
 
 type Screen = "setup" | "round" | "summary";
 type OpponentSelection = VillainArchetype | "mixed";
@@ -209,7 +210,7 @@ export function PokerGame({
   });
 
   const [roundNum, setRoundNum] = useState(0);
-  const [timeRemaining, setTimeRemaining] = useState(0);
+  const { timeRemaining, startCountdown, clearTimers } = useGameTimer();
   const [sessionSnapshot, setSessionSnapshot] = useState<PokerSession | null>(
     null,
   );
@@ -243,21 +244,10 @@ export function PokerGame({
   const roundStartRef = useRef(0);
   const lockedRef = useRef(false);
   const sessionSavedRef = useRef(false);
-  const intervalRef = useRef<number | null>(null);
-
-  const clearTimers = useCallback(() => {
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-  }, []);
 
   useEffect(() => {
-    return () => {
-      clearTimers();
-      onActiveChange(false);
-    };
-  }, [clearTimers, onActiveChange]);
+    return () => onActiveChange(false);
+  }, [onActiveChange]);
 
   useEffect(() => {
     if (
@@ -270,26 +260,6 @@ export function PokerGame({
     }
     return undefined;
   }, [screen, activeConfig.mode, oddsReveal, roundNum]);
-
-  const startTimer = useCallback(
-    (limitSec: number, onTimeout: () => void) => {
-      clearTimers();
-      setTimeRemaining(limitSec);
-      if (limitSec <= 0) return;
-
-      const startMs = performance.now();
-      intervalRef.current = window.setInterval(() => {
-        const elapsed = (performance.now() - startMs) / 1000;
-        const left = Math.max(0, limitSec - elapsed);
-        setTimeRemaining(left);
-        if (left <= 0) {
-          clearTimers();
-          onTimeout();
-        }
-      }, 100);
-    },
-    [clearTimers],
-  );
 
   const finalizeSession = useCallback(() => {
     clearTimers();
@@ -567,21 +537,21 @@ export function PokerGame({
         const spot = generateOddsSpot(cfg.difficulty.key, Math.random);
         setOddsSpot(spot);
         setScreen("round");
-        startTimer(cfg.difficulty.timeLimitSec, () => {
+        startCountdown(cfg.difficulty.timeLimitSec, () => {
           resolveOddsDecision("skip", spot, {});
         });
       } else if (cfg.mode === "preflop_gto") {
         const spot = generatePreflopSpot(cfg.difficulty.key, Math.random);
         setPreflopSpot(spot);
         setScreen("round");
-        startTimer(cfg.difficulty.timeLimitSec, () => {
+        startCountdown(cfg.difficulty.timeLimitSec, () => {
           resolvePreflopDecision("skip", spot);
         });
       } else if (cfg.mode === "postflop_spot") {
         const spot = generatePostflopSpot(cfg.difficulty.key, Math.random);
         setPostflopSpot(spot);
         setScreen("round");
-        startTimer(cfg.difficulty.timeLimitSec, () => {
+        startCountdown(cfg.difficulty.timeLimitSec, () => {
           resolvePostflopDecision("skip", spot);
         });
       } else {
@@ -604,7 +574,7 @@ export function PokerGame({
       resolveOddsDecision,
       resolvePostflopDecision,
       resolvePreflopDecision,
-      startTimer,
+      startCountdown,
     ],
   );
 

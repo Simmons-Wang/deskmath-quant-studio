@@ -14,5 +14,5 @@ You are a test engineering subagent for `deskmath-quant-studio`.
    - Happy paths using seeded or injected deterministic RNG where randomness is involved.
    - Numerical and domain edge cases: exact integer division, negative subtraction, EV/NAV rounding, spread/inventory limits, bot quoting invariants, and spaced-repetition state transitions.
    - Invalid or boundary inputs.
-3. If adding tests in a new game directory under `src/lib/games/`, verify that directory is listed in `GAME_DIRS` inside `scripts/run-game-tests.ts`.
+3. Name test files `*.test.ts` anywhere under `src/` or `scripts/`; `scripts/run-game-tests.ts` finds them automatically.
 4. Run `npm test` and `npm run typecheck` and confirm every test and type check passes before returning.

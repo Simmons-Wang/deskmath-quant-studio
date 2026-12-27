@@ -59,6 +59,7 @@ import { fmtPts, ordinal, pnlToneClass } from "./format";
 import { GameTimerBar } from "./GameTimerBar";
 import { PlayingTile } from "./PlayingTile";
 import type { GameComponentProps } from "./types";
+import { useGameTimer } from "./useGameTimer";
 
 type Screen = "setup" | "countdown" | "round" | "summary";
 type RoundPhase = "event" | "quoting" | "forfeit" | "trading" | "resolved";
@@ -155,7 +156,13 @@ export function TradingGame({
     ask: number;
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
-  const [timeRemaining, setTimeRemaining] = useState(0);
+  const {
+    timeRemaining,
+    setTimeRemaining,
+    startCountdown,
+    scheduleTimeout,
+    clearTimers,
+  } = useGameTimer();
   const [bidText, setBidText] = useState("");
   const [askText, setAskText] = useState("");
   const [quoteSubmitted, setQuoteSubmitted] = useState(false);
@@ -196,56 +203,9 @@ export function TradingGame({
   const orderAmtRef = useRef(1);
   const sessionSavedRef = useRef(false);
 
-  const intervalRef = useRef<number | null>(null);
-  const timeoutsRef = useRef<number[]>([]);
-
-  const clearTimers = useCallback(() => {
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    for (const id of timeoutsRef.current) {
-      window.clearTimeout(id);
-    }
-    timeoutsRef.current = [];
-  }, []);
-
   useEffect(() => {
-    return () => {
-      clearTimers();
-      onActiveChange(false);
-    };
-  }, [clearTimers, onActiveChange]);
-
-  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
-    const id = window.setTimeout(fn, ms);
-    timeoutsRef.current.push(id);
-    return id;
-  }, []);
-
-  const startPhaseTimer = useCallback(
-    (limit: number, onTimeout: () => void) => {
-      if (intervalRef.current !== null) {
-        window.clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      setTimeRemaining(limit);
-      const startMs = performance.now();
-      intervalRef.current = window.setInterval(() => {
-        const elapsed = (performance.now() - startMs) / 1000;
-        const left = Math.max(0, limit - elapsed);
-        setTimeRemaining(left);
-        if (left <= 0) {
-          if (intervalRef.current !== null) {
-            window.clearInterval(intervalRef.current);
-            intervalRef.current = null;
-          }
-          onTimeout();
-        }
-      }, 100);
-    },
-    [],
-  );
+    return () => onActiveChange(false);
+  }, [onActiveChange]);
 
   useEffect(() => {
     if (screen === "round" && phase === "quoting" && quoteFormRef.current) {
@@ -449,7 +409,7 @@ export function TradingGame({
           }, delay);
         });
 
-      startPhaseTimer(diff.timeToAnswer, () => {
+      startCountdown(diff.timeToAnswer, () => {
         clearTimers();
         for (const pid of pendingTradersRef.current) {
           if (!traderDecisionsRef.current[pid]) {
@@ -466,7 +426,7 @@ export function TradingGame({
       recordTraderDecision,
       resolveTheRound,
       scheduleTimeout,
-      startPhaseTimer,
+      startCountdown,
     ],
   );
 
@@ -534,7 +494,7 @@ export function TradingGame({
         scheduleTimeout(() => {
           bidInputRef.current?.focus();
         }, 20);
-        startPhaseTimer(diff.timeToAnswer, () => {
+        startCountdown(diff.timeToAnswer, () => {
           if (quoteSubmittedRef.current) return;
           const mid = d.expectedCardVal * d.cards.length;
           const spread = diff.minSpread;
@@ -582,13 +542,14 @@ export function TradingGame({
       scheduleTimeout(() => {
         bidInputRef.current?.focus();
       }, 20);
-      startPhaseTimer(diff.timeToAnswer, finalizeOpenOutcry);
+      startCountdown(diff.timeToAnswer, finalizeOpenOutcry);
     }
   }, [
     clearTimers,
     finalizeOpenOutcry,
     scheduleTimeout,
-    startPhaseTimer,
+    setTimeRemaining,
+    startCountdown,
     startTradingPhase,
   ]);
 
@@ -626,7 +587,7 @@ export function TradingGame({
         startQuotingOrOutcry();
       }
     },
-    [clearTimers, startQuotingOrOutcry],
+    [clearTimers, setTimeRemaining, startQuotingOrOutcry],
   );
 
   const enterRoundCountdown = useCallback(
