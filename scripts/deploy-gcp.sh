@@ -152,21 +152,31 @@ if ! gcloud artifacts repositories describe "${AR_REPO}" --location="${REGION}" 
     --project="${PROJECT_ID}"
 fi
 
+# A Keep policy only protects images; without a Delete policy nothing is ever removed. Both name this
+# service, so other images in a shared repository are left alone. Cloud Run keeps its own copy of the
+# images it runs.
 TMP_POLICY="$(mktemp)"
-cat > "${TMP_POLICY}" <<'JSON'
+cat > "${TMP_POLICY}" <<JSON
 [
+  {
+    "name": "delete-old",
+    "action": { "type": "Delete" },
+    "condition": { "tagState": "any", "packageNamePrefixes": ["${SERVICE_NAME}"] }
+  },
   {
     "name": "keep-latest-2",
     "action": { "type": "Keep" },
-    "mostRecentVersions": { "keepCount": 2 }
+    "mostRecentVersions": { "packageNamePrefixes": ["${SERVICE_NAME}"], "keepCount": 2 }
   }
 ]
 JSON
-gcloud artifacts repositories set-cleanup-policies "${AR_REPO}" \
+if ! gcloud artifacts repositories set-cleanup-policies "${AR_REPO}" \
   --location="${REGION}" \
   --policy="${TMP_POLICY}" \
   --project="${PROJECT_ID}" \
-  --no-dry-run >/dev/null 2>&1 || true
+  --no-dry-run >/dev/null; then
+  echo "WARNING: the cleanup policy could not be set, so old images will add up and may cost money."
+fi
 rm -f "${TMP_POLICY}"
 
 echo "==> 6. Configuring Secret Manager (${SECRET_NAME})..."

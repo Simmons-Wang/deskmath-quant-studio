@@ -15,7 +15,7 @@ You are a security reviewer performing a strict read-only audit of `deskmath-qua
 2. **Secret Isolation (`src/lib/server/store.ts`, `src/lib/server/gemini.ts`, `/api/settings`, `/api/export`, `/api/data`)**:
    - Ensure `geminiApiKey`, Firebase Admin credentials, and environment secrets never appear in `PublicSettings`, exported JSON payloads, client props, or error responses.
 3. **Input Validation & Bounds**:
-   - Audit payload validation, numeric bounds, array size limits, and DoS vectors on `/api/sessions`, `/api/attempts`, `/api/games/sessions`, `/api/coach/ask`, `/api/tts`, `/api/media`, and `/api/sr-deck`.
+   - Audit payload validation, numeric bounds, array size limits, and DoS vectors on `/api/sessions`, `/api/attempts`, `/api/games/sessions`, `/api/restore`, `/api/coach/ask`, `/api/tts`, `/api/media`, and `/api/sr-deck`.
 4. **Storage & Cloud Boundaries**:
    - Check `LocalJsonStore` for path traversal or unsafe file writes, and `GcpFirestoreStore` / Cloud Storage operations for tenant/collection isolation and safe error handling.
 

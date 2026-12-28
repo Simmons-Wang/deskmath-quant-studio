@@ -1371,8 +1371,12 @@ async function main() {
 
       // Reviewing a mistake changes the badge once, even after a double tap, and loads no history
       const badge = reloadPage.locator("nav.app-nav .nav-badge");
-      await reloadPage.waitForLoadState("networkidle");
-      const unreviewed = Number(await badge.textContent());
+      const badgeShows = (count: number) => badge.getByText(String(count), { exact: true }).waitFor();
+      // The reply to the last save may not be on screen yet, so wait for the server's count.
+      const { unreviewedIssuesCount: unreviewed } = await getJson<OverviewStats>(
+        `${BASE_URL}/api/overview`,
+      );
+      await badgeShows(unreviewed);
       await reloadPage.locator("nav.app-nav").getByText("Mistakes").tap();
       await reloadPage.getByRole("button", { name: "Mark Reviewed" }).waitFor();
       loads = [];
@@ -1389,15 +1393,15 @@ async function main() {
         await answered;
       }
       await reloadPage.unroute("**/api/attempts/*");
-      await badge.getByText(String(unreviewed - 1), { exact: true }).waitFor();
+      await badgeShows(unreviewed - 1);
       await reloadPage.locator("#mistake-note").fill("Round first");
       const noteSaved = reloadPage.waitForResponse((r) => r.request().method() === "PATCH");
       await reloadPage.locator("#mistake-note").press("Enter");
       await noteSaved;
       assert.equal(await badge.textContent(), String(unreviewed - 1), "It was reviewed already");
       assert.deepEqual(loads, []);
-      await reloadPage.reload({ waitUntil: "networkidle" });
-      assert.equal(await badge.textContent(), String(unreviewed - 1), "The server counts the same");
+      await reloadPage.reload();
+      await badgeShows(unreviewed - 1);
       await reloadCtx.close();
 
       // =====================================================================

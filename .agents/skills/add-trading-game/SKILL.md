@@ -14,11 +14,11 @@ Follow this end-to-end workflow and consult [references/game-wiring-checklist.md
 1. **Implement pure game engine + unit tests**:
    - Create pure engine modules under `src/lib/games/<camelCase>/` (using deterministic seedable RNG helpers where applicable so tests are repeatable).
    - Add co-located `*.test.ts` files using `node:test` and `node:assert/strict`.
-2. **Register unit tests**:
-   - Add `"src/lib/games/<camelCase>"` to `GAME_DIRS` in `scripts/run-game-tests.ts`.
+2. **Run unit tests**:
+   - Run `npm run test:games`. It finds every `*.test.ts` under `src/lib/games` by itself, so there is nothing to register.
 3. **Wire shared types & dual-backend persistence**:
    - Update `GameId`, `GAME_IDS`, `GAME_META`, and `isValidGameId` in `src/lib/games/types.ts`.
-   - Verify `normalizeGameSession` and `computeGameStatsSummary` in `src/lib/games/types.ts`, `LocalJsonStore` + `GcpFirestoreStore` in `src/lib/server/store.ts`, and `src/app/api/games/sessions/route.ts` handle the new `gameId` cleanly.
+   - Verify `normalizeGameSession` and `computeGameStatsSummary` in `src/lib/games/types.ts`, `LocalJsonStore` + `GcpFirestoreStore` in `src/lib/server/store.ts`, and `gameInput` in `src/lib/server/requests.ts` handle the new `gameId` cleanly.
 4. **Build UI & analytics integration**:
    - Create `src/components/games/<PascalCase>Game.tsx` reusing shared primitives (`GameTimerBar`, `PlayingTile`, `NativeDialog`, `format.ts`) as appropriate.
    - Wire the new game tab/component into `src/components/games/GamesHub.tsx` and confirm `src/components/AnalyticsWorkbench.tsx` renders its summary stats properly.
