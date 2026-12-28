@@ -273,6 +273,8 @@ export interface AttemptInput {
 }
 
 export interface SaveSessionInput {
+  /** UUID made by the client. Saving the same one twice stores the session once, so retries are safe. */
+  clientSessionId?: string;
   mode: TrainingMode;
   preset: string;
   format: string;
@@ -422,6 +424,9 @@ export interface OverviewStats {
   unreviewedIssuesCount: number;
   dueReviewCount?: number;
   spacedTotalCount?: number;
+  /** Cards in boxes 1-2 and in boxes 4-5, across the whole deck. */
+  spacedLearningCount?: number;
+  spacedMasteredCount?: number;
   opStats: OpStats[];
   modeStats: ModeStats[];
   errorBreakdown: Array<{ category: ErrorCategory; count: number }>;

@@ -40,6 +40,7 @@ import type { TradeAction } from "@/lib/games/etfArbitrage/scoring";
 import { fmtUsd, ordinal, pnlToneClass } from "./format";
 import { GameTimerBar } from "./GameTimerBar";
 import type { GameComponentProps } from "./types";
+import { useGameTimer } from "./useGameTimer";
 
 type Screen = "setup" | "countdown" | "round" | "summary";
 
@@ -86,7 +87,8 @@ export function EtfArbitrageGame({
   const [aiDecisions, setAiDecisions] = useState<SimulatedAiDecision[]>([]);
   const [aiRevealed, setAiRevealed] = useState<boolean[]>([]);
   const [units, setUnits] = useState(5);
-  const [timeRemaining, setTimeRemaining] = useState(0);
+  const { timeRemaining, startCountdown, scheduleTimeout, clearTimers } =
+    useGameTimer();
   const [roundResults, setRoundResults] = useState<
     RoundParticipantResult[] | null
   >(null);
@@ -107,36 +109,14 @@ export function EtfArbitrageGame({
   const actedLockRef = useRef(false);
   const sessionSavedRef = useRef(false);
   const unitsRef = useRef(5);
-  const intervalRef = useRef<number | null>(null);
-  const timeoutsRef = useRef<number[]>([]);
 
   useEffect(() => {
     unitsRef.current = units;
   }, [units]);
 
-  const clearTimers = useCallback(() => {
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    for (const id of timeoutsRef.current) {
-      window.clearTimeout(id);
-    }
-    timeoutsRef.current = [];
-  }, []);
-
   useEffect(() => {
-    return () => {
-      clearTimers();
-      onActiveChange(false);
-    };
-  }, [clearTimers, onActiveChange]);
-
-  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
-    const id = window.setTimeout(fn, ms);
-    timeoutsRef.current.push(id);
-    return id;
-  }, []);
+    return () => onActiveChange(false);
+  }, [onActiveChange]);
 
   const finishRoundAction = useCallback(
     (action: TradeAction, timedOut = false) => {
@@ -233,19 +213,9 @@ export function EtfArbitrageGame({
       setPlayerActed(null);
       setUnits(5);
       unitsRef.current = 5;
-      setTimeRemaining(diff.timePerRound);
       setScreen("round");
 
-      const startMs = performance.now();
-      const limit = diff.timePerRound;
-      intervalRef.current = window.setInterval(() => {
-        const elapsed = (performance.now() - startMs) / 1000;
-        const left = Math.max(0, limit - elapsed);
-        setTimeRemaining(left);
-        if (left <= 0) {
-          finishRoundAction("skip", true);
-        }
-      }, 100);
+      startCountdown(diff.timePerRound, () => finishRoundAction("skip", true));
 
       aiDecs.forEach((d, idx) => {
         scheduleTimeout(() => {
@@ -255,7 +225,7 @@ export function EtfArbitrageGame({
         }, d.reactionTime * 1000);
       });
     },
-    [clearTimers, finishRoundAction, scheduleTimeout],
+    [clearTimers, finishRoundAction, scheduleTimeout, startCountdown],
   );
 
   const startCountdownForRound = useCallback(

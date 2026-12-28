@@ -49,6 +49,7 @@ import {
   type PublicSettings,
   type QuantTrackId,
   type ResponseFormat,
+  type SaveSessionInput,
   type SessionRecord,
   type SpacedCard,
   type SubmissionMode,
@@ -78,6 +79,7 @@ import {
   summarizeSpacedDeck,
 } from "@/lib/quantDrills";
 import { api } from "@/lib/client/api";
+import { createClientSessionId } from "@/lib/client/sessionPayload";
 import {
   getSpeechRecognitionCtor,
   hasSpeechSynthesis,
@@ -125,6 +127,8 @@ interface TrainArenaProps {
   spacedCards?: SpacedCard[];
   weaknessWeights: Record<Operation, number>;
   onSessionSaved: (session: SessionRecord, attempts: AttemptRecord[]) => void;
+  /** The save failed after the user left the debrief, so its Retry button is gone too. */
+  onSaveLost: (payload: SaveSessionInput, reason: string) => void;
   onOpenMistakes: (sessionId?: string) => void;
   onAskCoachAboutAttempt: (attemptId: string) => void;
   onStartMistakeReplay?: () => Promise<void> | void;
@@ -154,6 +158,7 @@ export function TrainArena({
   spacedCards = [],
   weaknessWeights,
   onSessionSaved,
+  onSaveLost,
   onOpenMistakes,
   onAskCoachAboutAttempt,
   onStartMistakeReplay,
@@ -231,6 +236,9 @@ export function TrainArena({
   const phaseRef = useRef<DrillPhase>("setup");
   const currentProblemRef = useRef<MathProblem | null>(null);
   const attemptsRef = useRef<LocalAttempt[]>([]);
+  // The finished drill this debrief is saving; null once another drill starts.
+  const sessionPayloadRef = useRef<SaveSessionInput | null>(null);
+  const mountedRef = useRef(false);
   const cancelSpeakRef = useRef<(() => void) | null>(null);
   const cancelTestVoiceRef = useRef<(() => void) | null>(null);
   const pressedTimerRef = useRef<number | null>(null);
@@ -359,6 +367,46 @@ export function TrainArena({
     setAudioSessionType("playback");
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const saveFinishedDrill = useCallback(
+    async (payload: SaveSessionInput) => {
+      // False once another drill has started: that drill now owns the save state.
+      const isCurrent = () => sessionPayloadRef.current === payload;
+      setIsSaving(true);
+      try {
+        const res = await api.saveSession(payload);
+        onSessionSaved(res.session, res.attempts);
+        if (!isCurrent()) return;
+        setSavedSession(res.session);
+        setSavedAttempts(res.attempts);
+        setSavingError(null);
+        announce(
+          `Session finished: ${res.session.correctCount} of ${res.session.totalAttempts} correct, ${res.session.ppm} problems per minute.`,
+        );
+      } catch (err) {
+        const reason =
+          err instanceof Error ? err.message : "Could not save session";
+        const debriefOnScreen =
+          isCurrent() && mountedRef.current && phaseRef.current === "summary";
+        if (debriefOnScreen) {
+          announce(`Drill not saved: ${reason}`);
+          setSavingError(reason);
+        } else {
+          onSaveLost(payload, reason);
+        }
+      } finally {
+        if (isCurrent()) setIsSaving(false);
+      }
+    },
+    [announce, onSaveLost, onSessionSaved],
+  );
+
   const finishSession = useCallback(
     async (finalAttempts: LocalAttempt[]) => {
       if (phaseRef.current !== "running") return;
@@ -389,80 +437,68 @@ export function TrainArena({
         return;
       }
 
-      setIsSaving(true);
       setSavingError(null);
-      try {
-        const minuteSplits = computeMinuteSplits(finalAttempts, totalElapsed);
-        let netScore: number | null = null;
-        let passed: boolean | null = null;
-        if (config.examRule) {
-          const rule = config.examRule;
-          const rawScore = finalAttempts.reduce((sum, a) => {
-            if (a.status === "correct") return sum + rule.correctPts;
-            if (a.status === "wrong") return sum + rule.wrongPts;
-            return sum + rule.skipPts;
-          }, 0);
-          netScore = Number(rawScore.toFixed(2));
-          passed = netScore >= rule.passTarget;
-        }
-
-        const res = await api.saveSession({
-          mode: config.mode,
-          preset: config.targetedDrillId
-            ? `targeted_${config.targetedDrillId}`
-            : config.preset,
-          format: config.format,
-          submissionMode: config.submissionMode,
-          durationLimitSec: config.format === "timed" ? config.durationSec : null,
-          questionLimit: config.format === "fixed" ? config.questionCount : null,
-          targetMs: config.targetMs,
-          operations: config.operations,
-          allowNegative: canConfigProduceNegative(config),
-          elapsedMs: totalElapsed,
-          netScore,
-          scoringRule: config.examRule?.label ?? null,
-          passTarget: config.examRule?.passTarget ?? null,
-          passed,
-          responseFormat: config.responseFormat ?? "numeric",
-          minuteSplits,
-          attempts: finalAttempts.map((a) => ({
-            seq: a.seq,
-            op: a.op,
-            a: a.a,
-            b: a.b,
-            userAnswer: a.userAnswer,
-            rawInput: a.rawInput,
-            status: a.status,
-            mode: a.mode,
-            reactionMs: a.reactionMs,
-            processingMs: a.processingMs,
-            firstKeystrokeMs: a.firstKeystrokeMs,
-            backspaceCount: a.backspaceCount,
-            promptText: a.promptText,
-            expectedDisplay: a.expectedDisplay,
-            correctAnswerOverride: a.correctAnswer,
-            answerKind: a.answerKind,
-            patternTagOverride: a.patternTag,
-            trickSummaryOverride: a.trickSummary,
-            elapsedAtSec: a.elapsedAtSec,
-            srKey: a.srKey,
-          })),
-        });
-        setSavedSession(res.session);
-        setSavedAttempts(res.attempts);
-        onSessionSaved(res.session, res.attempts);
-        announce(
-          `Session finished: ${res.session.correctCount} of ${res.session.totalAttempts} correct, ${res.session.ppm} problems per minute.`,
-        );
-      } catch (err) {
-        setSavingError(
-          err instanceof Error ? err.message : "Could not save session",
-        );
-      } finally {
-        setIsSaving(false);
+      const minuteSplits = computeMinuteSplits(finalAttempts, totalElapsed);
+      let netScore: number | null = null;
+      let passed: boolean | null = null;
+      if (config.examRule) {
+        const rule = config.examRule;
+        const rawScore = finalAttempts.reduce((sum, a) => {
+          if (a.status === "correct") return sum + rule.correctPts;
+          if (a.status === "wrong") return sum + rule.wrongPts;
+          return sum + rule.skipPts;
+        }, 0);
+        netScore = Number(rawScore.toFixed(2));
+        passed = netScore >= rule.passTarget;
       }
+
+      const payload: SaveSessionInput = {
+        clientSessionId: createClientSessionId(),
+        mode: config.mode,
+        preset: config.targetedDrillId
+          ? `targeted_${config.targetedDrillId}`
+          : config.preset,
+        format: config.format,
+        submissionMode: config.submissionMode,
+        durationLimitSec: config.format === "timed" ? config.durationSec : null,
+        questionLimit: config.format === "fixed" ? config.questionCount : null,
+        targetMs: config.targetMs,
+        operations: config.operations,
+        allowNegative: canConfigProduceNegative(config),
+        elapsedMs: totalElapsed,
+        netScore,
+        scoringRule: config.examRule?.label ?? null,
+        passTarget: config.examRule?.passTarget ?? null,
+        passed,
+        responseFormat: config.responseFormat ?? "numeric",
+        minuteSplits,
+        attempts: finalAttempts.map((a) => ({
+          seq: a.seq,
+          op: a.op,
+          a: a.a,
+          b: a.b,
+          userAnswer: a.userAnswer,
+          rawInput: a.rawInput,
+          status: a.status,
+          mode: a.mode,
+          reactionMs: a.reactionMs,
+          processingMs: a.processingMs,
+          firstKeystrokeMs: a.firstKeystrokeMs,
+          backspaceCount: a.backspaceCount,
+          promptText: a.promptText,
+          expectedDisplay: a.expectedDisplay,
+          correctAnswerOverride: a.correctAnswer,
+          answerKind: a.answerKind,
+          patternTagOverride: a.patternTag,
+          trickSummaryOverride: a.trickSummary,
+          elapsedAtSec: a.elapsedAtSec,
+          srKey: a.srKey,
+        })),
+      };
+      sessionPayloadRef.current = payload;
+      await saveFinishedDrill(payload);
     },
-    [announce, clearUiTimers, config, onSessionSaved, stopRecognition],
+    [announce, clearUiTimers, config, saveFinishedDrill, stopRecognition],
   );
 
   const startHandsFreeMic = useCallback(
@@ -936,6 +972,8 @@ export function TrainArena({
       setSavedSession(null);
       setSavedAttempts([]);
       setSavingError(null);
+      setIsSaving(false);
+      sessionPayloadRef.current = null;
       setMicError(null);
       setAudioError(null);
       setElapsedMs(0);
@@ -2259,7 +2297,7 @@ export function TrainArena({
                 {isSaving
                   ? "Saving telemetry and computing mistake tricks…"
                   : savingError
-                    ? `Saved locally only (${savingError})`
+                    ? "Not saved"
                     : `Logged to ${settings.storageBackend === "gcp" ? "Firestore" : "store"} · ${config.mode.replace("_", " ")}`}
               </p>
             </div>
@@ -2307,6 +2345,32 @@ export function TrainArena({
               </button>
             </div>
           </div>
+
+          {savingError && (
+            <div
+              className="feedback-banner feedback-err"
+              style={{ marginBlockEnd: "1rem", inlineSize: "100%", flexWrap: "wrap" }}
+              role="alert"
+            >
+              <XCircle size={16} aria-hidden="true" />
+              <span style={{ flex: "1 1 14rem", overflowWrap: "anywhere" }}>
+                This drill is not saved ({savingError}). Leaving this screen or
+                starting another drill loses it.
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-disabled={isSaving ? "true" : undefined}
+                onClick={() => {
+                  const payload = sessionPayloadRef.current;
+                  if (payload && !isSaving) void saveFinishedDrill(payload);
+                }}
+              >
+                <RotateCcw size={14} aria-hidden="true" />{" "}
+                {isSaving ? "Saving…" : "Retry save"}
+              </button>
+            </div>
+          )}
 
           <div className="kpi-strip">
             {computedNetScore !== null && (
@@ -2572,6 +2636,8 @@ export function TrainArena({
   const activeTrackMeta = getQuantTrackMeta(config.targetedDrillId);
   const activeProbMeta = getProbDrillMeta(config.targetedDrillId);
   const srSummary = summarizeSpacedDeck(spacedCards);
+  // spacedCards holds only the most urgent part of a large deck; the overview counts all of it.
+  const srDueCount = overview?.dueReviewCount ?? srSummary.dueCount;
   const unreviewedCount = overview?.unreviewedIssuesCount ?? 0;
   const weakPatterns = overview?.weakPatterns ?? [];
 
@@ -2694,12 +2760,12 @@ export function TrainArena({
               {...(isSelected ? { focusgroupstart: "" } : {})}
             >
               {tab.label}
-              {tab.id === "spaced" && srSummary.dueCount > 0 && (
+              {tab.id === "spaced" && srDueCount > 0 && (
                 <span
                   className="nav-badge"
                   style={{ marginInlineStart: "0.4rem" }}
                 >
-                  {srSummary.dueCount}
+                  {srDueCount}
                 </span>
               )}
             </button>
@@ -3465,15 +3531,19 @@ export function TrainArena({
         <div className="kpi-strip">
           <div className="kpi-cell">
             <span className="kpi-label">Due Now</span>
-            <span className="kpi-value">{srSummary.dueCount}</span>
+            <span className="kpi-value">{srDueCount}</span>
           </div>
           <div className="kpi-cell">
             <span className="kpi-label">Learning (Box 1–2)</span>
-            <span className="kpi-value">{srSummary.learningCount}</span>
+            <span className="kpi-value">
+              {overview?.spacedLearningCount ?? srSummary.learningCount}
+            </span>
           </div>
           <div className="kpi-cell">
             <span className="kpi-label">Mastered (Box 4–5)</span>
-            <span className="kpi-value">{srSummary.masteredCount}</span>
+            <span className="kpi-value">
+              {overview?.spacedMasteredCount ?? srSummary.masteredCount}
+            </span>
           </div>
         </div>
 

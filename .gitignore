@@ -34,6 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
+# deploy key that google-github-actions/auth writes into the checkout (gcloud builds submit reads this file too)
+gha-creds-*.json
+
 # vercel / typescript
 .vercel
 *.tsbuildinfo

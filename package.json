@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/test-domain.ts && tsx scripts/run-game-tests.ts",
-    "test:games": "tsx scripts/run-game-tests.ts",
+    "test:games": "tsx scripts/run-game-tests.ts src/lib/games",
     "e2e": "tsx scripts/e2e-verify.ts"
   },
   "dependencies": {

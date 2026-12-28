@@ -14,6 +14,10 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  DEFAULT_GEMINI_LITE_MODEL,
+  DEFAULT_GEMINI_PRIMARY_MODEL,
+} from "@/lib/aiModels";
+import {
   buildMistakeReplayConfig,
   buildPatternFocusConfig,
   buildTargetedDrillConfig,
@@ -28,6 +32,7 @@ import {
   type PublicAuthConfig,
   type PublicSettings,
   type RecommendedDrill,
+  type SaveSessionInput,
   type SpacedCard,
   type WeaknessProfile,
 } from "@/lib/math";
@@ -120,8 +125,8 @@ export function DeskMathStudio() {
     cloudTtsEnabled: false,
     showTimingBar: false,
     aiProvider: "builtin",
-    geminiPrimaryModel: "gemini-2.5-flash",
-    geminiLiteModel: "gemini-2.5-flash-lite",
+    geminiPrimaryModel: DEFAULT_GEMINI_PRIMARY_MODEL,
+    geminiLiteModel: DEFAULT_GEMINI_LITE_MODEL,
     hasApiKey: false,
     maskedApiKey: null,
     storageBackend: "local",
@@ -130,6 +135,10 @@ export function DeskMathStudio() {
   const [weakness, setWeakness] = useState<WeaknessProfile | null>(null);
   const [spacedCards, setSpacedCards] = useState<SpacedCard[]>([]);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [unsavedDrills, setUnsavedDrills] = useState<
+    Array<{ payload: SaveSessionInput; reason: string }>
+  >([]);
+  const [retryingDrills, setRetryingDrills] = useState(false);
 
   const [sessionFilter, setSessionFilter] = useState<string>("");
   const [pendingCoachRequest, setPendingCoachRequest] = useState<{
@@ -232,6 +241,35 @@ export function DeskMathStudio() {
       );
     }
   }, []);
+
+  const handleSaveLost = useCallback(
+    (payload: SaveSessionInput, reason: string) =>
+      setUnsavedDrills((prev) => [...prev, { payload, reason }]),
+    [],
+  );
+
+  const handleRetryDrills = async () => {
+    if (retryingDrills) return;
+    setRetryingDrills(true);
+    let saved = 0;
+    for (const { payload } of unsavedDrills) {
+      try {
+        await api.saveSession(payload);
+        saved += 1;
+        setUnsavedDrills((prev) => prev.filter((d) => d.payload !== payload));
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "Could not save";
+        setUnsavedDrills((prev) =>
+          prev.map((d) => (d.payload === payload ? { payload, reason } : d)),
+        );
+      }
+    }
+    setRetryingDrills(false);
+    if (saved > 0) {
+      announce(saved === 1 ? "Drill saved." : `${saved} drills saved.`);
+      await refreshTelemetry();
+    }
+  };
 
   // Bootstrap Auth Config + Telemetry
   useEffect(() => {
@@ -628,6 +666,38 @@ export function DeskMathStudio() {
           </div>
         )}
 
+        {unsavedDrills.length > 0 && (
+          <div
+            className="feedback-banner feedback-err"
+            style={{ marginBlockEnd: "1rem", inlineSize: "100%", flexWrap: "wrap" }}
+            role="alert"
+          >
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span style={{ flex: "1 1 14rem", overflowWrap: "anywhere" }}>
+              {unsavedDrills.length === 1
+                ? "A finished drill was not saved"
+                : `${unsavedDrills.length} finished drills were not saved`}{" "}
+              ({unsavedDrills[unsavedDrills.length - 1].reason}). Closing the app
+              loses {unsavedDrills.length === 1 ? "it" : "them"}.
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-disabled={retryingDrills ? "true" : undefined}
+              onClick={() => void handleRetryDrills()}
+            >
+              {retryingDrills ? "Saving…" : "Retry save"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setUnsavedDrills([])}
+            >
+              Discard
+            </button>
+          </div>
+        )}
+
         {activeView === "train" && (
           <TrainArena
             config={config}
@@ -641,6 +711,7 @@ export function DeskMathStudio() {
             onSessionSaved={() => {
               void refreshTelemetry();
             }}
+            onSaveLost={handleSaveLost}
             onOpenMistakes={(sid) => {
               setSessionFilter(sid ?? "");
               setActiveView("mistakes");
@@ -768,6 +839,7 @@ export function DeskMathStudio() {
           void refreshTelemetry();
           announce("Training data reset.");
         }}
+        onDataError={setBackendError}
       />
     </div>
   );

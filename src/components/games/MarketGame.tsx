@@ -42,6 +42,7 @@ import { fmtPts, pnlToneClass } from "./format";
 import { GameTimerBar } from "./GameTimerBar";
 import { PlayingTile, type TileUnit } from "./PlayingTile";
 import type { GameComponentProps } from "./types";
+import { useGameTimer } from "./useGameTimer";
 
 type Screen = "setup" | "round" | "summary";
 type RoundStep = "taking_trade" | "taking_pnl" | "making_quote";
@@ -127,7 +128,8 @@ export function MarketGame({
   const [currentQuote, setCurrentQuote] = useState({ bid: 0, ask: 0 });
   const [orderAmt, setOrderAmt] = useState(1);
   const [customAmtText, setCustomAmtText] = useState("");
-  const [timeRemaining, setTimeRemaining] = useState(0);
+  const { timeRemaining, startCountdown, scheduleTimeout, clearTimers } =
+    useGameTimer();
   const [sessionSnapshot, setSessionSnapshot] = useState<MarketSession | null>(
     null,
   );
@@ -195,58 +197,9 @@ export function MarketGame({
   const stepLockedRef = useRef(false);
   const sessionSavedRef = useRef(false);
 
-  const intervalRef = useRef<number | null>(null);
-  const timeoutsRef = useRef<number[]>([]);
-
-  const clearTimers = useCallback(() => {
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    for (const id of timeoutsRef.current) {
-      window.clearTimeout(id);
-    }
-    timeoutsRef.current = [];
-  }, []);
-
   useEffect(() => {
-    return () => {
-      clearTimers();
-      onActiveChange(false);
-    };
-  }, [clearTimers, onActiveChange]);
-
-  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
-    const id = window.setTimeout(fn, ms);
-    timeoutsRef.current.push(id);
-    return id;
-  }, []);
-
-  const startCountdownTimer = useCallback(
-    (limit: number, onTimeout: () => void) => {
-      if (intervalRef.current !== null) {
-        window.clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      setTimeRemaining(limit);
-      if (limit <= 0) return;
-
-      const startMs = performance.now();
-      intervalRef.current = window.setInterval(() => {
-        const elapsed = (performance.now() - startMs) / 1000;
-        const left = Math.max(0, limit - elapsed);
-        setTimeRemaining(left);
-        if (left <= 0) {
-          if (intervalRef.current !== null) {
-            window.clearInterval(intervalRef.current);
-            intervalRef.current = null;
-          }
-          onTimeout();
-        }
-      }, 100);
-    },
-    [],
-  );
+    return () => onActiveChange(false);
+  }, [onActiveChange]);
 
   // Attach deferred validation to active forms
   useEffect(() => {
@@ -453,14 +406,14 @@ export function MarketGame({
         pnlInputRef.current?.focus();
       }, 20);
 
-      startCountdownTimer(cfg.timeLimit, () => finishPnlStep(null));
+      startCountdown(cfg.timeLimit, () => finishPnlStep(null));
     },
     [
       clearTimers,
       finishPnlStep,
       revealHiddenUnits,
       scheduleTimeout,
-      startCountdownTimer,
+      startCountdown,
     ],
   );
 
@@ -544,7 +497,7 @@ export function MarketGame({
         setPnlFeedback(null);
         setStep("taking_trade");
 
-        startCountdownTimer(cfg.timeLimit, () => handleTakingTrade("skip"));
+        startCountdown(cfg.timeLimit, () => handleTakingTrade("skip"));
       } else {
         setBidText("");
         setAskText("");
@@ -555,7 +508,7 @@ export function MarketGame({
           bidInputRef.current?.focus();
         }, 20);
 
-        startCountdownTimer(cfg.timeLimit, () => skipMakingRound());
+        startCountdown(cfg.timeLimit, () => skipMakingRound());
       }
     },
     [
@@ -564,7 +517,7 @@ export function MarketGame({
       handleTakingTrade,
       scheduleTimeout,
       skipMakingRound,
-      startCountdownTimer,
+      startCountdown,
     ],
   );
 

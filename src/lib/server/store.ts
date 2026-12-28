@@ -4,6 +4,10 @@ import { randomUUID } from "node:crypto";
 import { Firestore } from "@google-cloud/firestore";
 import { Storage } from "@google-cloud/storage";
 import {
+  DEFAULT_GEMINI_LITE_MODEL,
+  DEFAULT_GEMINI_PRIMARY_MODEL,
+} from "@/lib/aiModels";
+import {
   analyzeProblemTrick,
   classifyAttemptError,
   classifyPatternTag,
@@ -46,7 +50,14 @@ import {
   type SaveGameSessionInput,
 } from "@/lib/games/types";
 
-interface StoredSettingsRaw {
+const SPACED_DECK_LIMIT = 250;
+const MAX_BATCH_WRITES = 400;
+/** Overview statistics cover this many of the latest attempts. */
+const OVERVIEW_ATTEMPTS = 2000;
+const OVERVIEW_SESSIONS = 12;
+const EXPORT_ATTEMPTS = 500;
+
+interface RawSettings {
   targetMs: number;
   speechRate: number;
   voiceName: string;
@@ -59,13 +70,19 @@ interface StoredSettingsRaw {
   geminiApiKey: string;
 }
 
+/** Only what someone has set. Every other field follows the current default. */
+interface StoredSettings extends Partial<RawSettings> {
+  chosenPrimaryModel?: string;
+  chosenLiteModel?: string;
+}
+
 interface LocalStoreFile {
   sessions: SessionRecord[];
   attempts: AttemptRecord[];
   coachMessages: CoachMessageRecord[];
   gameSessions: GameSessionRecord[];
   spacedCards?: SpacedCard[];
-  settings: StoredSettingsRaw;
+  settings: StoredSettings;
 }
 
 export interface AttemptQueryFilters {
@@ -96,6 +113,8 @@ export interface MediaPayload {
 
 export interface DeskMathStore {
   readonly backend: "local" | "gcp";
+  /** Resolves when storage can really be read, and rejects otherwise. */
+  checkHealth(): Promise<void>;
   saveSessionWithAttempts(
     input: SaveSessionInput,
   ): Promise<{ session: SessionRecord; attempts: AttemptRecord[] }>;
@@ -171,7 +190,7 @@ function sanitizeMediaPath(raw: string): string {
   return normalized;
 }
 
-function defaultRawSettings(): StoredSettingsRaw {
+function defaultRawSettings(): RawSettings {
   const envKey = (process.env.GEMINI_API_KEY ?? "").trim();
   return {
     targetMs: 3500,
@@ -185,14 +204,54 @@ function defaultRawSettings(): StoredSettingsRaw {
           process.env.STORAGE_BACKEND === "gcp",
     showTimingBar: false,
     aiProvider: envKey ? "gemini" : "builtin",
-    geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL ?? "gemini-2.5-flash",
-    geminiLiteModel: process.env.GEMINI_LITE_MODEL ?? "gemini-2.5-flash-lite",
+    geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL ?? DEFAULT_GEMINI_PRIMARY_MODEL,
+    geminiLiteModel: process.env.GEMINI_LITE_MODEL ?? DEFAULT_GEMINI_LITE_MODEL,
     geminiApiKey: "",
   };
 }
 
+/**
+ * Earlier versions wrote both model fields on every save, chosen or not. A deliberate choice
+ * therefore has its own field, which also survives a rollback to one of those versions.
+ */
+const MODEL_FIELDS = [
+  {
+    field: "geminiPrimaryModel",
+    chosen: "chosenPrimaryModel",
+    oldDefault: "gemini-2.5-flash",
+  },
+  {
+    field: "geminiLiteModel",
+    chosen: "chosenLiteModel",
+    oldDefault: "gemini-2.5-flash-lite",
+  },
+] as const;
+
+/** Moves a model picked in an earlier version to its own field, and drops the old defaults. */
+function chosenSettings(stored: StoredSettings): StoredSettings {
+  const settings = { ...stored };
+  for (const { field, chosen, oldDefault } of MODEL_FIELDS) {
+    if (!settings[chosen] && settings[field] && settings[field] !== oldDefault) {
+      settings[chosen] = settings[field];
+    }
+    delete settings[field];
+  }
+  return settings;
+}
+
+function resolveSettings(stored: StoredSettings): RawSettings {
+  const defaults = defaultRawSettings();
+  const { chosenPrimaryModel, chosenLiteModel, ...settings } = chosenSettings(stored);
+  return {
+    ...defaults,
+    ...settings,
+    geminiPrimaryModel: chosenPrimaryModel ?? defaults.geminiPrimaryModel,
+    geminiLiteModel: chosenLiteModel ?? defaults.geminiLiteModel,
+  };
+}
+
 function toPublicSettings(
-  raw: StoredSettingsRaw,
+  raw: RawSettings,
   backend: "local" | "gcp",
 ): PublicSettings {
   const effectiveKey = raw.geminiApiKey.trim() || (process.env.GEMINI_API_KEY ?? "").trim();
@@ -213,10 +272,10 @@ function toPublicSettings(
 }
 
 function applySettingsPatch(
-  prev: StoredSettingsRaw,
+  prev: StoredSettings,
   patch: SettingsPatch,
-): StoredSettingsRaw {
-  const next = { ...prev };
+): StoredSettings {
+  const next = chosenSettings(prev);
   if (patch.targetMs !== undefined) {
     next.targetMs = Math.min(15000, Math.max(800, Math.round(patch.targetMs)));
   }
@@ -238,11 +297,13 @@ function applySettingsPatch(
   if (patch.aiProvider !== undefined) {
     next.aiProvider = patch.aiProvider;
   }
-  if (patch.geminiPrimaryModel !== undefined && patch.geminiPrimaryModel.trim()) {
-    next.geminiPrimaryModel = patch.geminiPrimaryModel.trim();
-  }
-  if (patch.geminiLiteModel !== undefined && patch.geminiLiteModel.trim()) {
-    next.geminiLiteModel = patch.geminiLiteModel.trim();
+  const defaults = defaultRawSettings();
+  for (const { field, chosen } of MODEL_FIELDS) {
+    const model = patch[field]?.trim();
+    if (!model) continue;
+    // Entering the default model means "follow the default from now on".
+    if (model === defaults[field]) delete next[chosen];
+    else next[chosen] = model;
   }
   if (patch.geminiApiKey !== undefined) {
     next.geminiApiKey = patch.geminiApiKey === null ? "" : patch.geminiApiKey.trim();
@@ -254,7 +315,7 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
   session: SessionRecord;
   attempts: AttemptRecord[];
 } {
-  const sessionId = randomUUID();
+  const sessionId = input.clientSessionId ?? randomUUID();
   const createdAt = new Date().toISOString();
 
   const attempts: AttemptRecord[] = input.attempts.map((att, index) => {
@@ -307,7 +368,9 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
       analyzeProblemTrick(att.op, att.a, att.b, correctAnswer).summary;
 
     return {
-      id: randomUUID(),
+      // Fixed by position, so a retry overwrites. Padded because Firestore orders
+      // attempts with the same createdAt by document ID.
+      id: `${sessionId}-${String(index).padStart(5, "0")}`,
       sessionId,
       createdAt,
       seq: att.seq ?? index + 1,
@@ -390,6 +453,11 @@ function buildSessionAndAttempts(input: SaveSessionInput): {
   return { session, attempts };
 }
 
+function spacedCardKey(att: AttemptRecord): string {
+  return att.srKey || `${att.op}:${att.a}:${att.b}`;
+}
+
+/** existingCards must include the stored card of every problem in attempts. */
 function applySpacedDeckUpdates(
   existingCards: SpacedCard[],
   attempts: AttemptRecord[],
@@ -400,7 +468,7 @@ function applySpacedDeckUpdates(
   }
   const dirty = new Map<string, SpacedCard>();
   for (const att of attempts) {
-    const key = att.srKey || `${att.op}:${att.a}:${att.b}`;
+    const key = spacedCardKey(att);
     const existing = map.get(key) ?? null;
     if (!existing && att.status === "correct" && !att.isSlow) {
       continue;
@@ -426,10 +494,18 @@ function applySpacedDeckUpdates(
     map.set(key, updated);
     dirty.set(key, updated);
   }
-  const nextCards = Array.from(map.values())
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
-    .slice(0, 250);
-  return { nextCards, dirtyCards: Array.from(dirty.values()) };
+  return {
+    nextCards: Array.from(map.values()),
+    dirtyCards: Array.from(dirty.values()),
+  };
+}
+
+function newestFirst(a: { createdAt: string }, b: { createdAt: string }): number {
+  return b.createdAt.localeCompare(a.createdAt);
+}
+
+function newestAttemptFirst(a: AttemptRecord, b: AttemptRecord): number {
+  return newestFirst(a, b) || b.seq - a.seq;
 }
 
 function filterAttemptList(
@@ -457,21 +533,26 @@ function filterAttemptList(
       if (filters.sessionId && a.sessionId !== filters.sessionId) return false;
       return true;
     })
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.seq - a.seq)
+    .sort(newestAttemptFirst)
     .slice(0, limit);
 }
 
+/** The latest sessions and attempts are enough; totals must cover everything stored. */
 function computeOverview(
   sessions: SessionRecord[],
   attempts: AttemptRecord[],
-  spacedCards: SpacedCard[] = [],
+  totals: {
+    sessions: number;
+    bestPpm: number;
+    dueCards: number;
+    cards: number;
+    learningCards: number;
+    masteredCards: number;
+  },
 ): OverviewStats {
-  const sortedSessions = [...sessions].sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt),
-  );
   const recentAttempts = [...attempts]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 2000);
+    .sort(newestAttemptFirst)
+    .slice(0, OVERVIEW_ATTEMPTS);
 
   const totalAttempts = recentAttempts.length;
   const correctTotal = recentAttempts.filter((a) => a.status === "correct").length;
@@ -483,7 +564,6 @@ function computeOverview(
           recentAttempts.reduce((sum, a) => sum + a.reactionMs, 0) / totalAttempts,
         )
       : 0;
-  const bestPpm = sortedSessions.reduce((max, s) => Math.max(max, s.ppm), 0);
   const unreviewedIssuesCount = recentAttempts.filter(
     (a) => (a.status !== "correct" || a.isSlow) && !a.reviewed,
   ).length;
@@ -582,8 +662,6 @@ function computeOverview(
     )
     .slice(0, 6);
 
-  const dueReviewCount = spacedCards.filter((c) => isCardDue(c)).length;
-
   const probTopics: ProbTopicId[] = [
     "dice_coins",
     "cards_urns",
@@ -613,20 +691,22 @@ function computeOverview(
   });
 
   return {
-    totalSessions: sortedSessions.length,
+    totalSessions: totals.sessions,
     totalAttempts,
     overallAccuracyPct,
     overallMeanMs,
-    bestPpm,
+    bestPpm: totals.bestPpm,
     unreviewedIssuesCount,
-    dueReviewCount,
-    spacedTotalCount: spacedCards.length,
+    dueReviewCount: totals.dueCards,
+    spacedTotalCount: totals.cards,
+    spacedLearningCount: totals.learningCards,
+    spacedMasteredCount: totals.masteredCards,
     opStats,
     modeStats,
     errorBreakdown,
     weakPatterns,
     probTopicStats,
-    recentSessions: sortedSessions.slice(0, 12),
+    recentSessions: [...sessions].sort(newestFirst).slice(0, OVERVIEW_SESSIONS),
   };
 }
 
@@ -717,12 +797,47 @@ function computeWeakness(
   };
 }
 
+function findSessionDetail(state: LocalStoreFile, id: string) {
+  const session = state.sessions.find((s) => s.id === id);
+  if (!session) return null;
+  const attempts = state.attempts
+    .filter((a) => a.sessionId === id)
+    .sort((a, b) => a.seq - b.seq);
+  return { session, attempts };
+}
+
+function overviewOf(state: LocalStoreFile): OverviewStats {
+  const cards = state.spacedCards ?? [];
+  return computeOverview(state.sessions, state.attempts, {
+    sessions: state.sessions.length,
+    bestPpm: state.sessions.reduce((max, s) => Math.max(max, s.ppm), 0),
+    dueCards: cards.filter((c) => isCardDue(c)).length,
+    cards: cards.length,
+    learningCards: cards.filter((c) => c.box <= 2).length,
+    masteredCards: cards.filter((c) => c.box === 4 || c.box === 5).length,
+  });
+}
+
+/** Windows refuses to replace a file while another program is reading it, so wait and try again. */
+async function renameWhenFree(from: string, to: string): Promise<void> {
+  const giveUpAt = Date.now() + 2000;
+  for (;;) {
+    try {
+      return await fs.rename(from, to);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? "";
+      if (!["EPERM", "EACCES", "EBUSY"].includes(code) || Date.now() > giveUpAt) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 20));
+    }
+  }
+}
+
 export class LocalJsonStore implements DeskMathStore {
   public readonly backend = "local" as const;
   private readonly dataDir: string;
   private readonly storePath: string;
   private readonly mediaDir: string;
-  private writeQueue: Promise<void> = Promise.resolve();
+  private lastTurn: Promise<unknown> = Promise.resolve();
 
   constructor(dataDir?: string) {
     this.dataDir =
@@ -733,50 +848,76 @@ export class LocalJsonStore implements DeskMathStore {
     this.mediaDir = path.join(this.dataDir, "media");
   }
 
-  private async readState(): Promise<LocalStoreFile> {
-    try {
-      const text = await fs.readFile(this.storePath, "utf8");
-      const parsed = JSON.parse(text) as Partial<LocalStoreFile>;
-      return {
-        sessions: parsed.sessions ?? [],
-        attempts: parsed.attempts ?? [],
-        coachMessages: parsed.coachMessages ?? [],
-        gameSessions: parsed.gameSessions ?? [],
-        spacedCards: parsed.spacedCards ?? [],
-        settings: { ...defaultRawSettings(), ...(parsed.settings ?? {}) },
-      };
-    } catch {
-      return {
-        sessions: [],
-        attempts: [],
-        coachMessages: [],
-        gameSessions: [],
-        spacedCards: [],
-        settings: defaultRawSettings(),
-      };
-    }
+  /** Reads and writes take turns, because Windows can't replace a file that is being read. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.lastTurn.then(work);
+    this.lastTurn = turn.catch(() => {});
+    return turn;
   }
 
-  private async mutateState<T>(
+  private readState(): Promise<LocalStoreFile> {
+    return this.inTurn(() => this.loadFile());
+  }
+
+  private async loadFile(): Promise<LocalStoreFile> {
+    let parsed: Partial<LocalStoreFile> = {};
+    try {
+      const value: unknown = JSON.parse(await fs.readFile(this.storePath, "utf8"));
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("expected a JSON object");
+      }
+      parsed = value;
+    } catch (err) {
+      // Only a missing file means "no data yet". Treating any other failure as empty
+      // would let the next save replace everything.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        // The parser's own message quotes the file, which holds private text.
+        const damaged = err instanceof SyntaxError;
+        const reason = damaged ? "it is not valid JSON" : (err as Error).message;
+        throw new Error(
+          `Could not read ${this.storePath} (${reason}). The file was left untouched; repair or restore it, then try again.`,
+          damaged ? undefined : { cause: err },
+        );
+      }
+    }
+    return {
+      sessions: parsed.sessions ?? [],
+      attempts: parsed.attempts ?? [],
+      coachMessages: parsed.coachMessages ?? [],
+      gameSessions: parsed.gameSessions ?? [],
+      spacedCards: parsed.spacedCards ?? [],
+      settings: parsed.settings ?? {},
+    };
+  }
+
+  private mutateState<T>(
     fn: (state: LocalStoreFile) => T | Promise<T>,
   ): Promise<T> {
-    let result!: T;
-    const nextOp = this.writeQueue.then(async () => {
+    return this.inTurn(async () => {
       await fs.mkdir(this.dataDir, { recursive: true });
-      const state = await this.readState();
-      result = await fn(state);
+      const state = await this.loadFile();
+      const result = await fn(state);
       const tmp = `${this.storePath}.${randomUUID()}.tmp`;
-      await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf8");
-      await fs.rename(tmp, this.storePath);
+      try {
+        await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf8");
+        await renameWhenFree(tmp, this.storePath);
+      } catch (err) {
+        await fs.rm(tmp, { force: true });
+        throw err;
+      }
+      return result;
     });
-    this.writeQueue = nextOp.catch(() => {});
-    await nextOp;
-    return result;
+  }
+
+  async checkHealth() {
+    await this.readState();
   }
 
   async saveSessionWithAttempts(input: SaveSessionInput) {
     return this.mutateState((state) => {
       const built = buildSessionAndAttempts(input);
+      const stored = findSessionDetail(state, built.session.id);
+      if (stored) return stored;
       state.sessions.unshift(built.session);
       state.attempts.unshift(...built.attempts);
       const { nextCards } = applySpacedDeckUpdates(
@@ -796,13 +937,7 @@ export class LocalJsonStore implements DeskMathStore {
   }
 
   async getSessionDetail(id: string) {
-    const state = await this.readState();
-    const session = state.sessions.find((s) => s.id === id);
-    if (!session) return null;
-    const attempts = state.attempts
-      .filter((a) => a.sessionId === id)
-      .sort((a, b) => a.seq - b.seq);
-    return { session, attempts };
+    return findSessionDetail(await this.readState(), id);
   }
 
   async getAttemptById(id: string) {
@@ -834,22 +969,20 @@ export class LocalJsonStore implements DeskMathStore {
   }
 
   async getOverviewStats() {
-    const state = await this.readState();
-    return computeOverview(state.sessions, state.attempts, state.spacedCards ?? []);
+    return overviewOf(await this.readState());
   }
 
   async getSpacedDeck() {
     const state = await this.readState();
-    return [...(state.spacedCards ?? [])].sort((a, b) =>
-      a.dueAt.localeCompare(b.dueAt),
-    );
+    return [...(state.spacedCards ?? [])]
+      .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+      .slice(0, SPACED_DECK_LIMIT);
   }
 
   async getWeaknessProfile() {
     const state = await this.readState();
-    const pub = toPublicSettings(state.settings, this.backend);
-    const ov = computeOverview(state.sessions, state.attempts, state.spacedCards ?? []);
-    return computeWeakness(ov, pub);
+    const pub = toPublicSettings(resolveSettings(state.settings), this.backend);
+    return computeWeakness(overviewOf(state), pub);
   }
 
   async getCoachMessages(limit = 60) {
@@ -879,12 +1012,12 @@ export class LocalJsonStore implements DeskMathStore {
 
   async getSettings() {
     const state = await this.readState();
-    return toPublicSettings(state.settings, this.backend);
+    return toPublicSettings(resolveSettings(state.settings), this.backend);
   }
 
   async getEffectiveGeminiConfig() {
     const state = await this.readState();
-    const s = state.settings;
+    const s = resolveSettings(state.settings);
     return {
       provider: s.aiProvider,
       primaryModel: s.geminiPrimaryModel,
@@ -896,7 +1029,7 @@ export class LocalJsonStore implements DeskMathStore {
   async updateSettings(patch: SettingsPatch) {
     return this.mutateState((state) => {
       state.settings = applySettingsPatch(state.settings, patch);
-      return toPublicSettings(state.settings, this.backend);
+      return toPublicSettings(resolveSettings(state.settings), this.backend);
     });
   }
 
@@ -925,15 +1058,13 @@ export class LocalJsonStore implements DeskMathStore {
 
   async exportAllData() {
     const state = await this.readState();
-    const settings = toPublicSettings(state.settings, this.backend);
-    const overview = computeOverview(state.sessions, state.attempts);
     return {
       exportedAt: new Date().toISOString(),
-      settings,
-      overview,
-      sessions: state.sessions,
-      attempts: state.attempts.slice(0, 500),
-      gameSessions: state.gameSessions,
+      settings: toPublicSettings(resolveSettings(state.settings), this.backend),
+      overview: overviewOf(state),
+      sessions: [...state.sessions].sort(newestFirst),
+      attempts: filterAttemptList(state.attempts, { limit: EXPORT_ATTEMPTS }),
+      gameSessions: [...state.gameSessions].sort(newestFirst),
     };
   }
 
@@ -987,15 +1118,17 @@ export class GcpFirestoreStore implements DeskMathStore {
   private readonly bucketName: string;
   private readonly namespace: string;
 
-  constructor() {
+  constructor(firestore?: Firestore) {
     const projectId =
       process.env.GOOGLE_CLOUD_PROJECT ?? process.env.GCP_PROJECT_ID;
     const databaseId = process.env.FIRESTORE_DATABASE_ID ?? "(default)";
-    this.firestore = new Firestore({
-      ...(projectId ? { projectId } : {}),
-      databaseId,
-      ignoreUndefinedProperties: true,
-    });
+    this.firestore =
+      firestore ??
+      new Firestore({
+        ...(projectId ? { projectId } : {}),
+        databaseId,
+        ignoreUndefinedProperties: true,
+      });
     this.storage = new Storage(projectId ? { projectId } : undefined);
     this.bucketName = process.env.GCS_BUCKET_NAME ?? "";
     this.namespace = process.env.FIRESTORE_NAMESPACE ?? "deskmath";
@@ -1016,33 +1149,61 @@ export class GcpFirestoreStore implements DeskMathStore {
       .doc("settings");
   }
 
-  private async readSettingsRaw(): Promise<StoredSettingsRaw> {
+  private spacedCardDoc(key: string) {
+    const safeDocId = Buffer.from(key).toString("base64url").slice(0, 120);
+    return this.col("spacedCards").doc(safeDocId);
+  }
+
+  private async readSettingsRaw(): Promise<RawSettings> {
     const snap = await this.settingsDoc().get();
-    if (!snap.exists) return defaultRawSettings();
-    return {
-      ...defaultRawSettings(),
-      ...(snap.data() as Partial<StoredSettingsRaw>),
-    };
+    return resolveSettings((snap.data() ?? {}) as StoredSettings);
+  }
+
+  async checkHealth() {
+    await this.settingsDoc().get();
   }
 
   async saveSessionWithAttempts(input: SaveSessionInput) {
     const built = buildSessionAndAttempts(input);
-    const srSnap = await this.col("spacedCards").limit(250).get();
-    const existingSr = srSnap.docs.map((d) => d.data() as SpacedCard);
-    const { dirtyCards } = applySpacedDeckUpdates(existingSr, built.attempts);
+    const { session, attempts } = built;
+    const attemptCol = this.col("attempts");
 
-    const batch = this.firestore.batch();
-    batch.set(this.col("sessions").doc(built.session.id), built.session);
-    // Firestore batch supports up to 500 writes
-    for (const att of built.attempts.slice(0, 400)) {
-      batch.set(this.col("attempts").doc(att.id), att);
+    // Attempts that don't fit in the transaction below go first, so the session
+    // never appears without them.
+    const sessionRef = this.col("sessions").doc(session.id);
+    const attemptsFirst = attempts.length > MAX_BATCH_WRITES;
+    if (attemptsFirst) {
+      const stored = await this.getSessionDetail(session.id);
+      if (stored) return stored;
+      for (let i = 0; i < attempts.length; i += MAX_BATCH_WRITES) {
+        const block = attempts.slice(i, i + MAX_BATCH_WRITES);
+        // Checks again each time: once another copy of this save has finished, its
+        // attempts may have been reviewed and must not be overwritten.
+        await this.firestore.runTransaction(async (tx) => {
+          if ((await tx.get(sessionRef)).exists) return;
+          for (const att of block) tx.set(attemptCol.doc(att.id), att);
+        });
+      }
     }
-    for (const card of dirtyCards.slice(0, 80)) {
-      const safeDocId = Buffer.from(card.key).toString("base64url").slice(0, 120);
-      batch.set(this.col("spacedCards").doc(safeDocId), card);
-    }
-    await batch.commit();
-    return built;
+
+    const cardRefs = [...new Set(attempts.map(spacedCardKey))].map((key) =>
+      this.spacedCardDoc(key),
+    );
+    const isNew = await this.firestore.runTransaction(async (tx) => {
+      const [sessionDoc, ...cardDocs] = await tx.getAll(sessionRef, ...cardRefs);
+      if (sessionDoc.exists) return false;
+      const { dirtyCards } = applySpacedDeckUpdates(
+        cardDocs.filter((d) => d.exists).map((d) => d.data() as SpacedCard),
+        attempts,
+      );
+      tx.set(sessionRef, session);
+      if (!attemptsFirst) {
+        for (const att of attempts) tx.set(attemptCol.doc(att.id), att);
+      }
+      for (const card of dirtyCards) tx.set(this.spacedCardDoc(card.key), card);
+      return true;
+    });
+    return isNew ? built : ((await this.getSessionDetail(session.id)) ?? built);
   }
 
   async getSessions(limit = 30) {
@@ -1071,12 +1232,17 @@ export class GcpFirestoreStore implements DeskMathStore {
   }
 
   async getAttempts(filters: AttemptQueryFilters) {
-    const snap = await this.col("attempts")
-      .orderBy("createdAt", "desc")
-      .limit(600)
-      .get();
-    const all = snap.docs.map((d) => d.data() as AttemptRecord);
-    return filterAttemptList(all, filters);
+    const attempts = this.col("attempts");
+    // Ordering by date and filtering by another field would need a composite index. One
+    // session is small enough to sort here; the other filters only see the latest 600.
+    const query = filters.sessionId
+      ? attempts.where("sessionId", "==", filters.sessionId)
+      : attempts.orderBy("createdAt", "desc").limit(600);
+    const snap = await query.get();
+    return filterAttemptList(
+      snap.docs.map((d) => d.data() as AttemptRecord),
+      filters,
+    );
   }
 
   async updateAttempt(
@@ -1084,36 +1250,62 @@ export class GcpFirestoreStore implements DeskMathStore {
     patch: { reviewed?: boolean; note?: string | null },
   ) {
     const ref = this.col("attempts").doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) return null;
-    const cur = snap.data() as AttemptRecord;
-    const updated: AttemptRecord = {
-      ...cur,
-      reviewed: patch.reviewed !== undefined ? patch.reviewed : cur.reviewed,
-      note: patch.note !== undefined ? patch.note : cur.note,
-    };
-    await ref.set(updated);
-    return updated;
+    return this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const cur = snap.data() as AttemptRecord;
+      const updated: AttemptRecord = {
+        ...cur,
+        reviewed: patch.reviewed !== undefined ? patch.reviewed : cur.reviewed,
+        note: patch.note !== undefined ? patch.note : cur.note,
+      };
+      tx.set(ref, updated);
+      return updated;
+    });
   }
 
   async getOverviewStats() {
-    const [sSnap, aSnap, srSnap] = await Promise.all([
-      this.col("sessions").orderBy("createdAt", "desc").limit(200).get(),
-      this.col("attempts").orderBy("createdAt", "desc").limit(1500).get(),
-      this.col("spacedCards").limit(250).get(),
+    const sessions = this.col("sessions");
+    const cards = this.col("spacedCards");
+    const [
+      sSnap,
+      countSnap,
+      bestSnap,
+      aSnap,
+      dueSnap,
+      totalSnap,
+      learningSnap,
+      belowMasteredSnap,
+    ] = await Promise.all([
+      sessions.orderBy("createdAt", "desc").limit(OVERVIEW_SESSIONS).get(),
+      sessions.count().get(),
+      sessions.orderBy("ppm", "desc").limit(1).get(),
+      this.col("attempts").orderBy("createdAt", "desc").limit(OVERVIEW_ATTEMPTS).get(),
+      cards.where("dueAt", "<=", new Date().toISOString()).count().get(),
+      cards.count().get(),
+      cards.where("box", "<=", 2).count().get(),
+      cards.where("box", "<=", 3).count().get(),
     ]);
     return computeOverview(
       sSnap.docs.map((d) => d.data() as SessionRecord),
       aSnap.docs.map((d) => d.data() as AttemptRecord),
-      srSnap.docs.map((d) => d.data() as SpacedCard),
+      {
+        sessions: countSnap.data().count,
+        bestPpm: (bestSnap.docs[0]?.data() as SessionRecord | undefined)?.ppm ?? 0,
+        dueCards: dueSnap.data().count,
+        cards: totalSnap.data().count,
+        learningCards: learningSnap.data().count,
+        masteredCards: totalSnap.data().count - belowMasteredSnap.data().count,
+      },
     );
   }
 
   async getSpacedDeck() {
-    const snap = await this.col("spacedCards").limit(250).get();
-    return snap.docs
-      .map((d) => d.data() as SpacedCard)
-      .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const snap = await this.col("spacedCards")
+      .orderBy("dueAt")
+      .limit(SPACED_DECK_LIMIT)
+      .get();
+    return snap.docs.map((d) => d.data() as SpacedCard);
   }
 
   async getWeaknessProfile() {
@@ -1144,12 +1336,18 @@ export class GcpFirestoreStore implements DeskMathStore {
     return record;
   }
 
+  private async deleteAll(name: string) {
+    for (;;) {
+      const snap = await this.col(name).limit(MAX_BATCH_WRITES).get();
+      if (snap.empty) return;
+      const batch = this.firestore.batch();
+      for (const d of snap.docs) batch.delete(d.ref);
+      await batch.commit();
+    }
+  }
+
   async clearCoachMessages() {
-    const snap = await this.col("coachMessages").limit(400).get();
-    if (snap.empty) return;
-    const batch = this.firestore.batch();
-    for (const d of snap.docs) batch.delete(d.ref);
-    await batch.commit();
+    await this.deleteAll("coachMessages");
   }
 
   async getSettings() {
@@ -1168,10 +1366,13 @@ export class GcpFirestoreStore implements DeskMathStore {
   }
 
   async updateSettings(patch: SettingsPatch) {
-    const cur = await this.readSettingsRaw();
-    const next = applySettingsPatch(cur, patch);
-    await this.settingsDoc().set(next);
-    return toPublicSettings(next, this.backend);
+    const next = await this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(this.settingsDoc());
+      const patched = applySettingsPatch((snap.data() ?? {}) as StoredSettings, patch);
+      tx.set(this.settingsDoc(), patched);
+      return patched;
+    });
+    return toPublicSettings(resolveSettings(next), this.backend);
   }
 
   async saveGameSession(input: SaveGameSessionInput) {
@@ -1181,13 +1382,16 @@ export class GcpFirestoreStore implements DeskMathStore {
   }
 
   async getGameSessions(limit = 30, gameId?: GameId) {
-    const snap = await this.col("gameSessions")
-      .orderBy("createdAt", "desc")
-      .limit(200)
-      .get();
-    const all = snap.docs.map((d) => d.data() as GameSessionRecord);
-    const filtered = gameId ? all.filter((s) => s.gameId === gameId) : all;
-    return filtered.slice(0, limit);
+    const games = this.col("gameSessions");
+    // As in getAttempts, filtering and ordering together would need a composite index.
+    const query = gameId
+      ? games.where("gameId", "==", gameId)
+      : games.orderBy("createdAt", "desc").limit(limit);
+    const snap = await query.get();
+    return snap.docs
+      .map((d) => d.data() as GameSessionRecord)
+      .sort(newestFirst)
+      .slice(0, limit);
   }
 
   async getGameStatsSummary() {
@@ -1200,21 +1404,20 @@ export class GcpFirestoreStore implements DeskMathStore {
   }
 
   async exportAllData() {
-    const [settings, overview, sessions, attempts, gameSessions] =
-      await Promise.all([
-        this.getSettings(),
-        this.getOverviewStats(),
-        this.getSessions(200),
-        this.getAttempts({ issueFilter: "all", limit: 500 }),
-        this.getGameSessions(200),
-      ]);
+    const [settings, overview, sSnap, attempts, gSnap] = await Promise.all([
+      this.getSettings(),
+      this.getOverviewStats(),
+      this.col("sessions").orderBy("createdAt", "desc").get(),
+      this.getAttempts({ limit: EXPORT_ATTEMPTS }),
+      this.col("gameSessions").orderBy("createdAt", "desc").get(),
+    ]);
     return {
       exportedAt: new Date().toISOString(),
       settings,
       overview,
-      sessions,
+      sessions: sSnap.docs.map((d) => d.data() as SessionRecord),
       attempts,
-      gameSessions,
+      gameSessions: gSnap.docs.map((d) => d.data() as GameSessionRecord),
     };
   }
 
@@ -1226,12 +1429,7 @@ export class GcpFirestoreStore implements DeskMathStore {
       "gameSessions",
       "spacedCards",
     ]) {
-      const snap = await this.col(colName).limit(450).get();
-      if (!snap.empty) {
-        const batch = this.firestore.batch();
-        for (const doc of snap.docs) batch.delete(doc.ref);
-        await batch.commit();
-      }
+      await this.deleteAll(colName);
     }
   }
 

@@ -1,14 +1,27 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Browser, type Page, type Route } from "playwright-core";
+import type { AttemptRecord, SessionRecord } from "../src/lib/math";
 
 const PORT = 3099;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const LOCKED_PORT = 3098;
+const LOCKED_URL = `http://127.0.0.1:${LOCKED_PORT}`;
+const STANDALONE_DIR = path.join(process.cwd(), ".next", "standalone");
 const SHOTS_DIR = path.join(process.cwd(), ".e2e-artifacts");
+const IPHONE_CONTEXT = {
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/134.0.6998.33 Mobile/15E148 Safari/604.1",
+};
 
 function resolveChromeExecutable(): string {
   const candidates = [
@@ -74,6 +87,12 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
   );
 }
 
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  assert.equal(res.status, 200, `GET ${url}`);
+  return (await res.json()) as T;
+}
+
 async function waitForHealth(url: string, timeoutMs = 15_000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -88,14 +107,93 @@ async function waitForHealth(url: string, timeoutMs = 15_000) {
   throw new Error("Standalone server did not become healthy in time");
 }
 
+/** Starts the standalone server with an empty data folder. */
+async function startServer(port: number, env: Record<string, string>) {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "deskmath-e2e-"));
+  const proc = spawn("node", [path.join(STANDALONE_DIR, "server.js")], {
+    cwd: STANDALONE_DIR,
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      PORT: String(port),
+      HOSTNAME: "127.0.0.1",
+      STORAGE_BACKEND: "local",
+      LOCAL_DATA_DIR: dataDir,
+      ALLOW_LOCAL_AI_FALLBACK: "true",
+      ...env,
+    },
+    stdio: "pipe",
+  });
+  const exited = once(proc, "exit");
+  return {
+    async stop() {
+      proc.kill("SIGTERM");
+      await exited;
+      await fs.rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+interface BrowserProblems {
+  consoleErrors: string[];
+  pageErrors: string[];
+  server5xx: string[];
+}
+
+/** An instance with AUTH_REQUIRED=true shows only the sign-in screen and serves no data. */
+async function verifyLockedInstance(browser: Browser, problems: BrowserProblems) {
+  const server = await startServer(LOCKED_PORT, {
+    AUTH_REQUIRED: "true",
+    ALLOWED_EMAILS: "you@example.com",
+    NEXT_PUBLIC_FIREBASE_API_KEY: "dummy-api-key",
+    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "dummy.example.com",
+    NEXT_PUBLIC_FIREBASE_PROJECT_ID: "dummy-project",
+    NEXT_PUBLIC_FIREBASE_APP_ID: "dummy-app-id",
+  });
+  try {
+    await waitForHealth(LOCKED_URL);
+    const refused = await fetch(`${LOCKED_URL}/api/overview`);
+    assert.equal(refused.status, 401);
+    assert.deepEqual(Object.keys((await refused.json()) as object), ["error"]);
+
+    // A desktop browser even for the narrow layout: on phones, Firebase contacts Google on load.
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const page = await ctx.newPage();
+      page.on("console", (m) => {
+        // The browser logs every refused API call, and refusing them is the point here.
+        const isRefusedCall =
+          m.location().url.startsWith(`${LOCKED_URL}/api/`) && /\b401\b/.test(m.text());
+        if (m.type() === "error" && !isRefusedCall) {
+          problems.consoleErrors.push(`[Locked] ${m.text()}`);
+        }
+      });
+      page.on("pageerror", (e) => problems.pageErrors.push(`[Locked] ${e.message}`));
+      page.on("response", (r) => {
+        if (r.status() >= 500) problems.server5xx.push(`[Locked] ${r.status()} ${r.url()}`);
+      });
+
+      await page.goto(LOCKED_URL, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "Sign in with Google" }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Start Drill" }).count(), 0);
+      assert.equal(await page.locator("nav.app-nav, main").count(), 0);
+      await assertNoHorizontalOverflow(page, "PC Sign-In");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await assertNoHorizontalOverflow(page, "iPhone-width Sign-In");
+      await page.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_10_sign_in.png"),
+        fullPage: true,
+      });
+    } finally {
+      await ctx.close();
+    }
+  } finally {
+    await server.stop();
+  }
+}
+
 async function main() {
-  const standaloneServerJs = path.join(
-    process.cwd(),
-    ".next",
-    "standalone",
-    "server.js",
-  );
-  await fs.access(standaloneServerJs);
+  await fs.access(path.join(STANDALONE_DIR, "server.js"));
 
   // Copy public and .next/static into .next/standalone just like Dockerfile runner stage
   await fs.cp(
@@ -110,22 +208,7 @@ async function main() {
   );
 
   await fs.mkdir(SHOTS_DIR, { recursive: true });
-  const tmpDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "deskmath-e2e-"));
-
-  const serverProc = spawn("node", [standaloneServerJs], {
-    cwd: path.join(process.cwd(), ".next", "standalone"),
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      PORT: String(PORT),
-      HOSTNAME: "127.0.0.1",
-      STORAGE_BACKEND: "local",
-      LOCAL_DATA_DIR: tmpDataDir,
-      AUTH_REQUIRED: "false",
-      ALLOW_LOCAL_AI_FALLBACK: "true",
-    },
-    stdio: "pipe",
-  });
+  const server = await startServer(PORT, { AUTH_REQUIRED: "false" });
 
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
@@ -151,14 +234,7 @@ async function main() {
       // 1. iPhone Chrome Viewport (390x844, isMobile: true, hasTouch: true)
       // =====================================================================
       console.log("==> Verifying iPhone Chrome viewport (390x844)...");
-      const iphoneCtx = await browser.newContext({
-        viewport: { width: 390, height: 844 },
-        deviceScaleFactor: 2,
-        isMobile: true,
-        hasTouch: true,
-        userAgent:
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/134.0.6998.33 Mobile/15E148 Safari/604.1",
-      });
+      const iphoneCtx = await browser.newContext(IPHONE_CONTEXT);
       const iphonePage = await iphoneCtx.newPage();
       iphonePage.on("console", (m) => {
         if (m.type() === "error") consoleErrors.push(`[iPhone] ${m.text()}`);
@@ -968,6 +1044,202 @@ async function main() {
       assert.equal(gamesApiJson.summary?.byGame?.poker_ev?.unit, "bb");
 
       await pcCtx.close();
+
+      // =====================================================================
+      // 3. Failed drill save (390x844): the server saves the drill but the reply is lost
+      // =====================================================================
+      console.log("==> Verifying Retry save after a lost response (390x844)...");
+      const retryCtx = await browser.newContext(IPHONE_CONTEXT);
+      const retryPage = await retryCtx.newPage();
+      retryPage.on("console", (m) => {
+        // The browser logs the requests we fail on purpose; any other error still counts.
+        const failedOnPurpose = [`${BASE_URL}/api/sessions`, `${BASE_URL}/api/data`];
+        if (m.type() === "error" && !failedOnPurpose.includes(m.location().url)) {
+          consoleErrors.push(`[Retry] ${m.text()}`);
+        }
+      });
+      retryPage.on("pageerror", (e) => pageErrors.push(`[Retry] ${e.message}`));
+      retryPage.on("response", (r) => {
+        if (r.status() >= 500 && r.url() !== `${BASE_URL}/api/data`) {
+          server5xx.push(`[Retry] ${r.status()} ${r.url()}`);
+        }
+      });
+
+      const listSessions = async () =>
+        (
+          await getJson<{ sessions: SessionRecord[] }>(
+            `${BASE_URL}/api/sessions?limit=500`,
+          )
+        ).sessions;
+      const knownIds = new Set((await listSessions()).map((s) => s.id));
+
+      const savePosts: Array<string | null> = [];
+      let lostSaveStatus = 0;
+      let onSavePost = async (route: Route) => {
+        const saved = await route.fetch();
+        lostSaveStatus = saved.status();
+        await route.abort("connectionreset");
+      };
+      await retryPage.route("**/api/sessions", (route) => {
+        savePosts.push(route.request().postData());
+        return onSavePost(route);
+      });
+      // Makes the next save wait until the returned function is called.
+      const holdNextSave = (outcome: "continue" | "abort" = "continue") => {
+        let release = () => {};
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        onSavePost = async (route) => {
+          onSavePost = (next) => next.continue();
+          await released;
+          if (outcome === "abort") await route.abort("connectionreset");
+          else await route.continue();
+        };
+        return release;
+      };
+      const overviewRefresh = () =>
+        retryPage.waitForResponse(`${BASE_URL}/api/overview`);
+      const skipThenEndDrill = async (skips: number) => {
+        await retryPage.locator(".equation-display").waitFor();
+        for (let i = 0; i < skips; i += 1) {
+          await retryPage.getByRole("button", { name: /Skip/i }).tap();
+        }
+        await retryPage.getByRole("button", { name: /End Drill/i }).tap();
+        await retryPage
+          .getByRole("heading", { name: "Session Debrief" })
+          .waitFor();
+      };
+
+      await retryPage.goto(BASE_URL, { waitUntil: "networkidle" });
+      await retryPage.getByRole("button", { name: "Start Drill" }).tap();
+      await skipThenEndDrill(3);
+
+      const saveBanner = retryPage.getByRole("alert").filter({ hasText: /not saved/i });
+      const retryBtn = saveBanner.getByRole("button", { name: "Retry save" });
+      await retryBtn.waitFor({ timeout: 5_000 });
+      assert.equal(lostSaveStatus, 201);
+      await assertNoHorizontalOverflow(retryPage, "iPhone Failed Save");
+      await retryPage.screenshot({
+        path: path.join(SHOTS_DIR, "iphone_09_failed_save.png"),
+        fullPage: true,
+      });
+
+      const releaseRetry = holdNextSave();
+      await retryBtn.tap();
+      const savingBtn = saveBanner.getByRole("button", { name: "Saving…" });
+      await savingBtn.waitFor({ timeout: 5_000 });
+      assert.equal(await savingBtn.isDisabled(), true);
+      await Promise.all([overviewRefresh(), releaseRetry()]);
+      await saveBanner.waitFor({ state: "detached", timeout: 5_000 });
+      await retryPage.getByText(/^Logged to /).waitFor();
+      await assertNoHorizontalOverflow(retryPage, "iPhone Retried Save");
+
+      assert.equal(savePosts.length, 2);
+      assert.equal(savePosts[1], savePosts[0], "Retry must re-send the identical payload");
+      const newSessions = (await listSessions()).filter((s) => !knownIds.has(s.id));
+      assert.equal(newSessions.length, 1, "A retried save must store the drill once");
+      assert.equal(newSessions[0].totalAttempts, 3);
+      const retriedDetail = await getJson<{ attempts: AttemptRecord[] }>(
+        `${BASE_URL}/api/sessions/${newSessions[0].id}`,
+      );
+      assert.equal(retriedDetail.attempts.length, 3);
+
+      // A save that answers after the next drill has finished must not replace that drill's debrief
+      await retryPage.getByRole("button", { name: "Run Again" }).tap();
+      const releaseLateSave = holdNextSave();
+      await skipThenEndDrill(2);
+      await retryPage.getByRole("button", { name: "Run Again" }).tap();
+      await Promise.all([overviewRefresh(), skipThenEndDrill(1)]);
+      const oneIssue = retryPage.getByRole("heading", {
+        name: "Mistakes & Slow Solves (1)",
+      });
+      await oneIssue.waitFor();
+      await Promise.all([overviewRefresh(), releaseLateSave()]);
+      assert.equal(
+        await oneIssue.isVisible(),
+        true,
+        "A late save response must not replace the newer drill's debrief",
+      );
+
+      // A save that fails after the next drill is saved leaves that debrief alone, and can still be retried
+      const countBeforeLateFailure = (await listSessions()).length;
+      await retryPage.getByRole("button", { name: "Run Again" }).tap();
+      const failLateSave = holdNextSave("abort");
+      await skipThenEndDrill(2);
+      await retryPage.getByRole("button", { name: "Run Again" }).tap();
+      await Promise.all([overviewRefresh(), skipThenEndDrill(1)]);
+      await oneIssue.waitFor();
+      failLateSave();
+      await saveBanner.getByText(/A finished drill was not saved/).waitFor();
+      assert.equal(await saveBanner.count(), 1, "The newer drill is saved and must not say otherwise");
+      await retryPage.getByText(/^Logged to /).waitFor();
+      assert.equal(await oneIssue.isVisible(), true);
+      await assertNoHorizontalOverflow(retryPage, "iPhone Late Failed Save");
+      await Promise.all([overviewRefresh(), retryBtn.tap()]);
+      await saveBanner.waitFor({ state: "detached", timeout: 5_000 });
+      const afterLateRetry = await listSessions();
+      assert.equal(afterLateRetry.length, countBeforeLateFailure + 2);
+      assert.deepEqual(
+        afterLateRetry.slice(0, 2).map((s) => s.totalAttempts).sort(),
+        [1, 2],
+        "Both drills are stored, each with its own answers",
+      );
+
+      // Attempts from an older drill must not appear in a newer debrief whose own save fails
+      await retryPage.getByRole("button", { name: "Run Again" }).tap();
+      const releaseOlderSave = holdNextSave();
+      await skipThenEndDrill(3);
+      await retryPage.getByRole("button", { name: "Run Again" }).tap();
+      await retryPage.locator(".equation-display").waitFor();
+      await Promise.all([overviewRefresh(), releaseOlderSave()]);
+      onSavePost = async (route) => {
+        onSavePost = (next) => next.continue();
+        await route.abort("connectionreset");
+      };
+      await skipThenEndDrill(1);
+      await retryBtn.waitFor();
+      assert.equal(await oneIssue.isVisible(), true);
+      await Promise.all([overviewRefresh(), retryBtn.tap()]);
+      await saveBanner.waitFor({ state: "detached", timeout: 5_000 });
+
+      // A reset that fails after Settings is closed still says so, and never claims success
+      const sessionsBeforeReset = (await listSessions()).length;
+      let failReset = () => {};
+      const resetReleased = new Promise<void>((resolve) => {
+        failReset = resolve;
+      });
+      let resetRequests = 0;
+      await retryPage.route("**/api/data", async (route) => {
+        resetRequests += 1;
+        await resetReleased;
+        await route.fulfill({ status: 500, json: { error: "Storage is unavailable." } });
+      });
+      await retryPage.getByRole("button", { name: "Settings" }).tap();
+      await retryPage.getByRole("tab", { name: "Data" }).tap();
+      await retryPage.getByRole("button", { name: "Reset Training History" }).tap();
+      await retryPage.getByRole("button", { name: "Confirm Wipe All Data" }).tap();
+      const wipingBtn = retryPage.getByRole("button", { name: "Wiping…" });
+      await wipingBtn.waitFor();
+      await wipingBtn.tap({ force: true });
+      await retryPage.keyboard.press("Escape");
+      await retryPage.waitForFunction(() => !document.querySelector("dialog[open]"));
+      failReset();
+      await retryPage
+        .getByRole("alert")
+        .getByText("Reset did not finish: Storage is unavailable.")
+        .waitFor();
+      assert.equal(resetRequests, 1, "A second tap must not send a second reset");
+      assert.equal(await retryPage.getByText("Training data reset.").count(), 0);
+      assert.equal((await listSessions()).length, sessionsBeforeReset);
+
+      await retryCtx.close();
+
+      // =====================================================================
+      // 4. Private instance: a second server that requires sign-in
+      // =====================================================================
+      console.log("==> Verifying the sign-in screen of a locked instance...");
+      await verifyLockedInstance(browser, { consoleErrors, pageErrors, server5xx });
     } finally {
       await browser.close();
     }
@@ -984,8 +1256,7 @@ async function main() {
       "DUAL-VIEWPORT E2E PASSED (iPhone 390x844 + PC 1280x800): 0 horizontal overflow, 0 console/page/5xx errors!",
     );
   } finally {
-    serverProc.kill("SIGTERM");
-    await fs.rm(tmpDataDir, { recursive: true, force: true });
+    await server.stop();
   }
 }
 

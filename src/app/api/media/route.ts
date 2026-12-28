@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { verifyApiRequest } from "@/lib/server/auth";
+import { logError } from "@/lib/server/log";
 import { getStore } from "@/lib/server/store";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,8 @@ export async function GET(request: NextRequest) {
         "Cache-Control": "private, max-age=86400",
       },
     });
-  } catch {
+  } catch (err) {
+    logError("Media read failed", err);
     return NextResponse.json({ error: "Invalid media path" }, { status: 400 });
   }
 }

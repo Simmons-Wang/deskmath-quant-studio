@@ -4,6 +4,45 @@ set -euo pipefail
 # Idempotent Google Cloud Run Deployment Script for DeskMath Quant Studio
 # Follows gcp-nextjs-responsive-app blueprint (Always-Free friendly defaults)
 
+# Check the sign-in settings before any gcloud command, so a mistake changes nothing.
+AUTH_REQUIRED="${AUTH_REQUIRED:-}"
+ALLOWED_EMAILS="${ALLOWED_EMAILS:-}"
+ACCESS_WARNING=""
+
+case "${AUTH_REQUIRED}" in
+  true)
+    MISSING=""
+    [[ -n "${ALLOWED_EMAILS//[[:space:],]/}" ]] || MISSING+=" ALLOWED_EMAILS"
+    [[ -n "${NEXT_PUBLIC_FIREBASE_API_KEY:-}" ]] || MISSING+=" NEXT_PUBLIC_FIREBASE_API_KEY"
+    [[ -n "${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}" ]] || MISSING+=" NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN"
+    if [[ -n "${MISSING}" ]]; then
+      echo "Error: AUTH_REQUIRED=true also needs:${MISSING}"
+      echo "Nothing was changed. See \"Lock the app to your own Google account\" in README.md."
+      exit 1
+    fi
+    ;;
+  false)
+    ACCESS_WARNING="WARNING: AUTH_REQUIRED=false turns sign-in off. Anyone with the URL can read, change and delete the data."
+    ;;
+  "")
+    ACCESS_WARNING="WARNING: AUTH_REQUIRED was not set. A service that is already locked stays locked; otherwise anyone with the URL can read, change and delete the data."
+    ;;
+  *)
+    echo "Error: AUTH_REQUIRED must be \"true\" or \"false\", not \"${AUTH_REQUIRED}\". Nothing was changed."
+    exit 1
+    ;;
+esac
+
+# The app splits on commas only, so any other separator would lock everyone out.
+if [[ "${ALLOWED_EMAILS}" == *";"* || "${ALLOWED_EMAILS}" =~ [^[:space:],][[:space:]]+[^[:space:],] ]]; then
+  echo "Error: separate the addresses in ALLOWED_EMAILS with commas. Nothing was changed."
+  exit 1
+fi
+
+if [[ -n "${ACCESS_WARNING}" ]]; then
+  echo "${ACCESS_WARNING}"
+fi
+
 RAW_DEFAULT_PROJECT="$(gcloud config get-value project 2>/dev/null || true)"
 if [[ "${RAW_DEFAULT_PROJECT}" == "(unset)" ]]; then
   RAW_DEFAULT_PROJECT=""
@@ -51,10 +90,8 @@ SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 SAFE_PROJECT_SLUG="$(printf '%s' "${PROJECT_ID}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g')"
 GCS_BUCKET="${GCS_BUCKET:-${SAFE_PROJECT_SLUG}-deskmath-media}"
 SECRET_NAME="${SECRET_NAME:-deskmath-gemini-api-key}"
-AUTH_REQUIRED="${AUTH_REQUIRED:-false}"
-ALLOWED_EMAILS="${ALLOWED_EMAILS:-}"
-GEMINI_PRIMARY_MODEL="${GEMINI_PRIMARY_MODEL:-gemini-2.5-flash}"
-GEMINI_LITE_MODEL="${GEMINI_LITE_MODEL:-gemini-2.5-flash-lite}"
+GEMINI_PRIMARY_MODEL="${GEMINI_PRIMARY_MODEL:-gemini-3.8-flash}"
+GEMINI_LITE_MODEL="${GEMINI_LITE_MODEL:-gemini-3.5-flash-lite}"
 
 echo "==> Deploying ${SERVICE_NAME} to project ${PROJECT_ID} (${REGION})"
 
@@ -155,7 +192,22 @@ echo "==> 7. Building container image via Google Cloud Build..."
 gcloud builds submit --tag "${IMAGE_URI}" --project="${PROJECT_ID}"
 
 echo "==> 8. Deploying to Google Cloud Run..."
-ENV_VARS="^@^NODE_ENV=production@STORAGE_BACKEND=gcp@GOOGLE_CLOUD_PROJECT=${PROJECT_ID}@GCS_BUCKET_NAME=${GCS_BUCKET}@AUTH_REQUIRED=${AUTH_REQUIRED}@ALLOWED_EMAILS=${ALLOWED_EMAILS}@GEMINI_PRIMARY_MODEL=${GEMINI_PRIMARY_MODEL}@GEMINI_LITE_MODEL=${GEMINI_LITE_MODEL}@ALLOW_LOCAL_AI_FALLBACK=true"
+# "^;^" makes ";" the separator (see "gcloud topic escaping"): it cannot appear in an email, project ID or key.
+ENV_VARS="^;^NODE_ENV=production;STORAGE_BACKEND=gcp;GOOGLE_CLOUD_PROJECT=${PROJECT_ID};GCS_BUCKET_NAME=${GCS_BUCKET};GEMINI_PRIMARY_MODEL=${GEMINI_PRIMARY_MODEL};GEMINI_LITE_MODEL=${GEMINI_LITE_MODEL};ALLOW_LOCAL_AI_FALLBACK=true"
+
+# Sent only when supplied. --update-env-vars leaves everything else on the service as it is,
+# so a redeploy without these settings cannot unlock a locked service.
+for NAME in \
+  AUTH_REQUIRED \
+  ALLOWED_EMAILS \
+  NEXT_PUBLIC_FIREBASE_API_KEY \
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN \
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID \
+  NEXT_PUBLIC_FIREBASE_APP_ID; do
+  if [[ -n "${!NAME:-}" ]]; then
+    ENV_VARS+=";${NAME}=${!NAME}"
+  fi
+done
 
 DEPLOY_ARGS=(
   run deploy "${SERVICE_NAME}"
@@ -170,12 +222,13 @@ DEPLOY_ARGS=(
   "--memory=512Mi"
   "--concurrency=40"
   "--timeout=60"
-  "--set-env-vars=${ENV_VARS}"
+  "--update-env-vars=${ENV_VARS}"
   "--project=${PROJECT_ID}"
 )
 
 if [[ "${HAS_SECRET_VERSION}" == "true" ]]; then
-  DEPLOY_ARGS+=("--set-secrets=GEMINI_API_KEY=${SECRET_NAME}:latest")
+  # The one-click button stores GEMINI_API_KEY as a plain setting, which Cloud Run will not turn into a secret.
+  DEPLOY_ARGS+=("--remove-env-vars=GEMINI_API_KEY" "--set-secrets=GEMINI_API_KEY=${SECRET_NAME}:latest")
 fi
 
 gcloud "${DEPLOY_ARGS[@]}"
@@ -183,9 +236,19 @@ gcloud "${DEPLOY_ARGS[@]}"
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" --region="${REGION}" --project="${PROJECT_ID}" --format='value(status.url)')"
 echo ""
 echo "==> 9. Running live health smoke check..."
-curl -fsS "${SERVICE_URL}/api/health" && echo ""
+# New permissions can take a minute to apply, so a database that is briefly unreachable gets retries.
+if ! curl -fsS --max-time 20 --retry 8 --retry-delay 10 --retry-max-time 180 --retry-all-errors "${SERVICE_URL}/api/health"; then
+  echo ""
+  echo "Error: the new version is deployed, but its health check fails: ${SERVICE_URL}/api/health"
+  echo "See its logs: gcloud run services logs read ${SERVICE_NAME} --region=${REGION} --project=${PROJECT_ID}"
+  exit 1
+fi
+echo ""
 echo ""
 echo "=================================================================="
 echo "DeskMath Quant Studio is live 24/7 on Google Cloud Run!"
 echo "Open on PC Chrome or iPhone Chrome: ${SERVICE_URL}"
+if [[ -n "${ACCESS_WARNING}" ]]; then
+  echo "${ACCESS_WARNING}"
+fi
 echo "=================================================================="

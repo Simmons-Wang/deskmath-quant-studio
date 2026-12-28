@@ -285,7 +285,7 @@ async function run() {
     command: "skip",
   });
 
-  console.log("==> 4. Testing dual-backend LocalJsonStore & Quant Coach...");
+  console.log("==> 4. Testing LocalJsonStore & Quant Coach...");
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "deskmath-test-"));
   try {
     const store = new LocalJsonStore(tmpDir);

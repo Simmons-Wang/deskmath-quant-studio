@@ -6,6 +6,8 @@ import { getStore } from "@/lib/server/store";
 
 export const dynamic = "force-dynamic";
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 function isValidOp(value: unknown): value is Operation {
   return value === "add" || value === "sub" || value === "mul" || value === "div";
 }
@@ -17,7 +19,7 @@ export async function GET(request: NextRequest) {
   }
   const limitRaw = Number(request.nextUrl.searchParams.get("limit") ?? 30);
   const sessions = await getStore().getSessions(
-    Number.isFinite(limitRaw) ? limitRaw : 30,
+    Number.isFinite(limitRaw) ? Math.max(1, Math.min(500, Math.round(limitRaw))) : 30,
   );
   return NextResponse.json({ sessions });
 }
@@ -34,6 +36,17 @@ export async function POST(request: NextRequest) {
   if (!body || !Array.isArray(body.attempts) || body.attempts.length === 0) {
     return NextResponse.json(
       { error: "Session must contain at least one attempt." },
+      { status: 400 },
+    );
+  }
+
+  const { clientSessionId } = body;
+  if (
+    clientSessionId !== undefined &&
+    !(typeof clientSessionId === "string" && UUID.test(clientSessionId))
+  ) {
+    return NextResponse.json(
+      { error: "clientSessionId must be a UUID." },
       { status: 400 },
     );
   }
@@ -78,6 +91,7 @@ export async function POST(request: NextRequest) {
   }
 
   const payload: SaveSessionInput = {
+    clientSessionId,
     mode: body.mode ?? "visual",
     preset: String(body.preset ?? "custom"),
     format: String(body.format ?? "fixed"),

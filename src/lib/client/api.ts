@@ -24,13 +24,18 @@ export function setAuthTokenGetter(getter: (() => Promise<string | null>) | null
   idTokenGetter = getter;
 }
 
+/** True while someone is signed in, which only happens on an instance that requires sign-in. */
+export function hasAuthToken(): boolean {
+  return idTokenGetter !== null;
+}
+
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   if (!idTokenGetter) return {};
   const token = await idTokenGetter();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function request(url: string, init?: RequestInit): Promise<Response> {
   const authHeaders = await getAuthHeaders();
   const res = await fetch(url, {
     ...init,
@@ -48,12 +53,17 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       const parsed = JSON.parse(text) as { error?: string; message?: string };
       message = parsed.error ?? parsed.message ?? message;
     } catch {
-      if (text) message = text;
+      const isHtml = res.headers.get("Content-Type")?.includes("text/html");
+      if (text && !isHtml) message = text;
     }
     throw new Error(message);
   }
 
-  return (await res.json()) as T;
+  return res;
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await (await request(url, init)).json()) as T;
 }
 
 export const api = {
@@ -61,16 +71,7 @@ export const api = {
   getOverview: () => requestJson<OverviewStats>("/api/overview"),
   getWeaknessProfile: () => requestJson<WeaknessProfile>("/api/weakness-profile"),
   getSpacedDeck: () =>
-    requestJson<{
-      cards: SpacedCard[];
-      summary: {
-        total: number;
-        dueCount: number;
-        learningCount: number;
-        masteredCount: number;
-        dueCards: SpacedCard[];
-      };
-    }>("/api/sr-deck"),
+    requestJson<{ cards: SpacedCard[] }>("/api/sr-deck"),
   saveSession: (payload: SaveSessionInput) =>
     requestJson<{ session: SessionRecord; attempts: AttemptRecord[] }>(
       "/api/sessions",
@@ -146,6 +147,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  exportData: async () => (await request("/api/export")).blob(),
   resetTrainingData: () =>
     requestJson<{ ok: boolean }>("/api/data", { method: "DELETE" }),
   getGameSessions: (params?: { gameId?: GameId; limit?: number }) => {
