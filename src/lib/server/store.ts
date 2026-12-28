@@ -55,7 +55,7 @@ const MAX_BATCH_WRITES = 400;
 /** Overview statistics cover this many of the latest attempts. */
 const OVERVIEW_ATTEMPTS = 2000;
 const OVERVIEW_SESSIONS = 12;
-const EXPORT_ATTEMPTS = 500;
+const BACKUP_PAGE = 500;
 
 interface RawSettings {
   targetMs: number;
@@ -111,6 +111,20 @@ export interface MediaPayload {
   contentType: string;
 }
 
+/** Everything stored. Lists come in pages, because a long history may not fit in memory. */
+export interface BackupSource {
+  exportedAt: string;
+  settings: PublicSettings;
+  overview: OverviewStats;
+  lists: {
+    sessions: AsyncIterable<SessionRecord[]>;
+    attempts: AsyncIterable<AttemptRecord[]>;
+    spacedCards: AsyncIterable<SpacedCard[]>;
+    coachMessages: AsyncIterable<CoachMessageRecord[]>;
+    gameSessions: AsyncIterable<GameSessionRecord[]>;
+  };
+}
+
 export interface DeskMathStore {
   readonly backend: "local" | "gcp";
   /** Resolves when storage can really be read, and rejects otherwise. */
@@ -147,14 +161,7 @@ export interface DeskMathStore {
   saveGameSession(input: SaveGameSessionInput): Promise<GameSessionRecord>;
   getGameSessions(limit?: number, gameId?: GameId): Promise<GameSessionRecord[]>;
   getGameStatsSummary(): Promise<GameStatsSummary>;
-  exportAllData(): Promise<{
-    exportedAt: string;
-    settings: PublicSettings;
-    overview: OverviewStats;
-    sessions: SessionRecord[];
-    attempts: AttemptRecord[];
-    gameSessions: GameSessionRecord[];
-  }>;
+  exportAllData(): Promise<BackupSource>;
   resetTrainingData(): Promise<void>;
   readMedia(relativePath: string): Promise<MediaPayload | null>;
   writeMedia(
@@ -806,6 +813,10 @@ function findSessionDetail(state: LocalStoreFile, id: string) {
   return { session, attempts };
 }
 
+async function* onePage<T>(rows: T[]): AsyncGenerator<T[]> {
+  yield rows;
+}
+
 function overviewOf(state: LocalStoreFile): OverviewStats {
   const cards = state.spacedCards ?? [];
   return computeOverview(state.sessions, state.attempts, {
@@ -1062,9 +1073,17 @@ export class LocalJsonStore implements DeskMathStore {
       exportedAt: new Date().toISOString(),
       settings: toPublicSettings(resolveSettings(state.settings), this.backend),
       overview: overviewOf(state),
-      sessions: [...state.sessions].sort(newestFirst),
-      attempts: filterAttemptList(state.attempts, { limit: EXPORT_ATTEMPTS }),
-      gameSessions: [...state.gameSessions].sort(newestFirst),
+      lists: {
+        sessions: onePage([...state.sessions].sort(newestFirst)),
+        attempts: onePage([...state.attempts].sort(newestAttemptFirst)),
+        spacedCards: onePage(
+          [...(state.spacedCards ?? [])].sort((a, b) => a.dueAt.localeCompare(b.dueAt)),
+        ),
+        coachMessages: onePage(
+          [...state.coachMessages].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        ),
+        gameSessions: onePage([...state.gameSessions].sort(newestFirst)),
+      },
     };
   }
 
@@ -1403,21 +1422,37 @@ export class GcpFirestoreStore implements DeskMathStore {
     return computeGameStatsSummary(all, 20);
   }
 
+  /** Reads a whole collection, one page at a time. */
+  private async *pages<T>(
+    name: string,
+    orderedBy: string,
+    direction: "asc" | "desc",
+  ): AsyncGenerator<T[]> {
+    const query = this.col(name).orderBy(orderedBy, direction).limit(BACKUP_PAGE);
+    let snap = await query.get();
+    while (!snap.empty) {
+      yield snap.docs.map((d) => d.data() as T);
+      if (snap.size < BACKUP_PAGE) return;
+      snap = await query.startAfter(snap.docs[snap.size - 1]).get();
+    }
+  }
+
   async exportAllData() {
-    const [settings, overview, sSnap, attempts, gSnap] = await Promise.all([
+    const [settings, overview] = await Promise.all([
       this.getSettings(),
       this.getOverviewStats(),
-      this.col("sessions").orderBy("createdAt", "desc").get(),
-      this.getAttempts({ limit: EXPORT_ATTEMPTS }),
-      this.col("gameSessions").orderBy("createdAt", "desc").get(),
     ]);
     return {
       exportedAt: new Date().toISOString(),
       settings,
       overview,
-      sessions: sSnap.docs.map((d) => d.data() as SessionRecord),
-      attempts,
-      gameSessions: gSnap.docs.map((d) => d.data() as GameSessionRecord),
+      lists: {
+        sessions: this.pages<SessionRecord>("sessions", "createdAt", "desc"),
+        attempts: this.pages<AttemptRecord>("attempts", "createdAt", "desc"),
+        spacedCards: this.pages<SpacedCard>("spacedCards", "dueAt", "asc"),
+        coachMessages: this.pages<CoachMessageRecord>("coachMessages", "createdAt", "asc"),
+        gameSessions: this.pages<GameSessionRecord>("gameSessions", "createdAt", "desc"),
+      },
     };
   }
 

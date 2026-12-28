@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
-import type { AttemptRecord, SessionRecord } from "../src/lib/math";
+import type { AttemptRecord, OverviewStats, SessionRecord } from "../src/lib/math";
 
 const PORT = 3099;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -665,7 +665,26 @@ async function main() {
       await pcPage.getByRole("tab", { name: "AI Coach" }).click();
       await pcPage.getByLabel("Active Coach Mode").waitFor();
       await pcPage.getByRole("tab", { name: "Data" }).click();
-      await pcPage.getByText("Export JSON Backup").waitFor();
+      const [download] = await Promise.all([
+        pcPage.waitForEvent("download"),
+        pcPage.getByText("Export JSON Backup").click(),
+      ]);
+      assert.equal(download.suggestedFilename(), "deskmath-export.json");
+      const backup = JSON.parse(await fs.readFile(await download.path(), "utf8")) as {
+        overview: OverviewStats;
+        sessions: SessionRecord[];
+        attempts: AttemptRecord[];
+        spacedCards: unknown[];
+        gameSessions: unknown[];
+      };
+      assert.ok(backup.sessions.length > 0);
+      assert.equal(backup.sessions.length, backup.overview.totalSessions);
+      assert.equal(
+        backup.attempts.length,
+        backup.sessions.reduce((sum, s) => sum + s.totalAttempts, 0),
+      );
+      assert.equal(backup.spacedCards.length, backup.overview.spacedTotalCount);
+      assert.ok(backup.gameSessions.length > 0);
       await pcPage.getByRole("tab", { name: "General" }).click();
 
       // Click outside dialog rect (top-left corner x=10, y=10) to verify light-dismiss!

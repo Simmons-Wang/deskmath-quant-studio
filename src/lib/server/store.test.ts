@@ -4,8 +4,17 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_GEMINI_LITE_MODEL, DEFAULT_GEMINI_PRIMARY_MODEL } from "../aiModels";
-import type { SaveGameSessionInput } from "../games/types";
-import type { AttemptInput, AttemptRecord, SaveSessionInput, SpacedCard } from "../math";
+import type { GameSessionRecord, SaveGameSessionInput } from "../games/types";
+import type {
+  AttemptInput,
+  AttemptRecord,
+  CoachMessageRecord,
+  OverviewStats,
+  SaveSessionInput,
+  SessionRecord,
+  SpacedCard,
+} from "../math";
+import { backupJson } from "./backup";
 import { FakeFirestore } from "./fakeFirestore";
 import { GcpFirestoreStore, LocalJsonStore, type DeskMathStore } from "./store";
 
@@ -77,6 +86,20 @@ function setEnv(t: TestContext, name: string, value: string) {
     delete process.env[name];
   });
   process.env[name] = value;
+}
+
+/** The backup as someone who downloads it would read it. */
+async function readBackup(store: DeskMathStore) {
+  let text = "";
+  for await (const chunk of backupJson(await store.exportAllData())) text += chunk;
+  return JSON.parse(text) as {
+    overview: OverviewStats;
+    sessions: SessionRecord[];
+    attempts: AttemptRecord[];
+    spacedCards: SpacedCard[];
+    coachMessages: CoachMessageRecord[];
+    gameSessions: GameSessionRecord[];
+  };
 }
 
 const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
@@ -207,7 +230,9 @@ for (const [backend, open] of Object.entries(BACKENDS)) {
       assert.equal(overview.dueReviewCount, 260);
       assert.equal(overview.spacedLearningCount, 300);
       assert.equal(overview.spacedMasteredCount, 0);
-      assert.deepEqual((await store.exportAllData()).overview, overview);
+      const backup = await readBackup(store);
+      assert.deepEqual(backup.overview, overview);
+      assert.equal(backup.spacedCards.length, 300, "not only the 250 the app shows");
     });
 
     test("counts learning and mastered cards beyond the 250 it shows", async (t) => {
@@ -818,6 +843,13 @@ describe("both backends after a long history", () => {
       for (const n of range(0, GAMES)) {
         t.mock.timers.setTime(START + n * MINUTE);
         await store.saveGameSession({ ...pokerGame, netPnl: n });
+        await store.addCoachMessage({
+          role: n % 2 ? "assistant" : "user",
+          content: `message ${n}`,
+          provider: "builtin",
+          focusAttemptId: null,
+          recommendedDrill: null,
+        });
       }
     }
     /** The parts that differ by design. */
@@ -845,19 +877,26 @@ describe("both backends after a long history", () => {
       assert.deepEqual(await stores.gcp.getWeaknessProfile(), await stores.local.getWeaknessProfile());
     });
 
-    await t.test("in the export", async () => {
-      const [local, gcp] = [await stores.local.exportAllData(), await stores.gcp.exportAllData()];
+    await t.test("in the backup, which leaves nothing out", async () => {
+      const [local, gcp] = [await readBackup(stores.local), await readBackup(stores.gcp)];
       for (const data of [local, gcp]) {
         assert.deepEqual(data.sessions.map((s) => s.id), range(0, SESSIONS).reverse().map(idOf));
-        // The latest 500 questions, latest first.
+        // All 2,050 questions, latest first.
         assert.deepEqual(
           data.attempts.map((a) => a.id),
-          range(SESSIONS * QUESTIONS - 500, 500)
+          range(0, SESSIONS * QUESTIONS)
             .reverse()
             .map((n) => `${idOf(Math.floor(n / QUESTIONS))}-0000${n % QUESTIONS}`),
         );
         assert.deepEqual(data.gameSessions.map((g) => g.netPnl), range(0, GAMES).reverse());
-        for (const game of data.gameSessions) game.id = "random";
+        assert.deepEqual(
+          data.coachMessages.map((m) => m.content),
+          range(0, GAMES).map((n) => `message ${n}`),
+        );
+        assert.equal(data.spacedCards.length, data.overview.spacedTotalCount);
+        for (const record of [...data.gameSessions, ...data.coachMessages]) record.id = "random";
+        // Cards due at the same moment come in a different order from each store.
+        data.spacedCards.sort((a, b) => a.key.localeCompare(b.key));
       }
       assert.deepEqual(comparable(gcp), comparable(local));
     });
@@ -993,6 +1032,24 @@ describe("GcpFirestoreStore only", () => {
     await assert.rejects(store.saveSessionWithAttempts(drill(range(0, 80), "wrong")), /UNAVAILABLE/);
     assert.deepEqual(await store.getSessions(), []);
     assert.equal(db.docs(`${FIRESTORE_ROOT}/attempts`).size, 0);
+  });
+
+  test("reads a backup in pages, without repeating or skipping questions saved at the same moment", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: START });
+    const { db, store } = openGcp();
+    // 1,200 questions with one timestamp: pages must continue by document ID.
+    await store.saveSessionWithAttempts(drill(range(0, 1200), "wrong"));
+    const source = await store.exportAllData();
+    const pageSizes: number[] = [];
+    const seen: number[] = [];
+    const before = db.documentsRead;
+    for await (const page of source.lists.attempts) {
+      pageSizes.push(page.length);
+      seen.push(...page.map((a) => a.seq));
+    }
+    assert.deepEqual(pageSizes, [500, 500, 200]);
+    assert.deepEqual(seen, range(1, 1200).reverse());
+    assert.equal(db.documentsRead - before, 1200);
   });
 
   test("empties collections of any size, in batches", async () => {
