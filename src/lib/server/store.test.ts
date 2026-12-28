@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_GEMINI_LITE_MODEL, DEFAULT_GEMINI_PRIMARY_MODEL } from "../aiModels";
+import { RESTORE_ORDER } from "../backupFormat";
 import type { GameSessionRecord, SaveGameSessionInput } from "../games/types";
 import type {
   AttemptInput,
@@ -93,6 +94,8 @@ async function readBackup(store: DeskMathStore) {
   let text = "";
   for await (const chunk of backupJson(await store.exportAllData())) text += chunk;
   return JSON.parse(text) as {
+    exportedAt: string;
+    settings: unknown;
     overview: OverviewStats;
     sessions: SessionRecord[];
     attempts: AttemptRecord[];
@@ -349,6 +352,49 @@ for (const [backend, open] of Object.entries(BACKENDS)) {
       const settings = await store.getSettings();
       assert.equal(settings.targetMs, 5000);
       assert.equal(settings.geminiPrimaryModel, "model-picked");
+    });
+  });
+
+  describe(`${backend}: restoring a backup`, () => {
+    test("adds missing records and leaves existing ones alone", async (t) => {
+      const { store } = await open(t);
+      const { attempts } = await store.saveSessionWithAttempts(drill([1, 2], "wrong", SESSION_ID));
+      await store.updateAttempt(attempts[0].id, { reviewed: true, note: "carry the 1" });
+      const missing = { ...attempts[1], id: "from-backup", sessionId: OTHER_SESSION_ID };
+
+      assert.equal(await store.restoreRecords("attempts", [attempts[0], missing, missing]), 1);
+      assert.equal((await store.getAttemptById(attempts[0].id))?.note, "carry the 1");
+      assert.deepEqual(await store.getAttemptById("from-backup"), missing);
+      assert.equal(await store.restoreRecords("attempts", []), 0);
+    });
+
+    test("keeps whichever copy of a review card was answered last", async (t) => {
+      t.mock.timers.enable({ apis: ["Date"], now: START });
+      const { store, storedCards } = await open(t);
+      await store.saveSessionWithAttempts(drill([1, 2], "wrong"));
+      const [one, two] = (await storedCards()).sort((a, b) => a.key.localeCompare(b.key));
+      const older = { ...one, lapses: 9, lastReviewedAt: new Date(START - MINUTE).toISOString() };
+      const newer = { ...two, lapses: 9, lastReviewedAt: new Date(START + MINUTE).toISOString() };
+      const missing = { ...one, key: "mul:98:97", a: 98, b: 97 };
+
+      assert.equal(await store.restoreRecords("spacedCards", [older, newer, missing]), 2);
+      const lapses = (await storedCards()).map((c) => [c.key, c.lapses]).sort();
+      assert.deepEqual(lapses, [[one.key, 1], [two.key, 9], [missing.key, 1]].sort());
+      // The next answer builds on the restored card.
+      await store.saveSessionWithAttempts(drill([1, 2], "wrong"));
+      const after = (await storedCards()).find((c) => c.key === two.key);
+      assert.equal(after?.lapses, 10);
+    });
+
+    test("fills in preferences nobody has set here, and no others", async (t) => {
+      const { store, storedSettings } = await open(t);
+      await store.updateSettings({ targetMs: 4000 });
+      await store.restorePreferences({ targetMs: 9000, speechRate: 1.6, soundEnabled: true });
+      const settings = await store.getSettings();
+      assert.equal(settings.targetMs, 4000);
+      assert.equal(settings.speechRate, 1.6);
+      // Equal to the default, so there is nothing to remember.
+      assert.equal("soundEnabled" in (await storedSettings()), false);
     });
   });
 
@@ -901,6 +947,24 @@ describe("both backends after a long history", () => {
       assert.deepEqual(comparable(gcp), comparable(local));
     });
   });
+});
+
+test("a backup from the local store restores into Firestore unchanged", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: START });
+  const local = (await openLocal(t)).store;
+  const gcp = openGcp().store;
+  await local.saveSessionWithAttempts(sessionOf(Object.values(OUTCOMES)));
+  t.mock.timers.tick(MINUTE);
+  await local.saveSessionWithAttempts(drill(range(0, 300), "wrong"));
+  await local.saveGameSession(pokerGame);
+
+  const { lists } = await local.exportAllData();
+  for (const name of RESTORE_ORDER) {
+    for await (const page of lists[name]) await gcp.restoreRecords(name, page.slice(0, 400));
+  }
+  const [from, to] = [await readBackup(local), await readBackup(gcp)];
+  for (const backup of [from, to]) backup.spacedCards.sort((a, b) => a.key.localeCompare(b.key));
+  assert.deepEqual(to, { ...from, exportedAt: to.exportedAt, settings: to.settings });
 });
 
 describe("known differences between the backends", () => {

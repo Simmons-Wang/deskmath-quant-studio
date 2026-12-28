@@ -135,6 +135,7 @@ export function DeskMathStudio() {
   const [weakness, setWeakness] = useState<WeaknessProfile | null>(null);
   const [spacedCards, setSpacedCards] = useState<SpacedCard[]>([]);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [unsavedDrills, setUnsavedDrills] = useState<
     Array<{ payload: SaveSessionInput; reason: string }>
   >([]);
@@ -666,6 +667,23 @@ export function DeskMathStudio() {
           </div>
         )}
 
+        {notice && (
+          <div
+            className="feedback-banner feedback-ok"
+            style={{ marginBlockEnd: "1rem", inlineSize: "100%", flexWrap: "wrap" }}
+            role="status"
+          >
+            <span style={{ flex: "1 1 14rem" }}>{notice}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setNotice(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {unsavedDrills.length > 0 && (
           <div
             className="feedback-banner feedback-err"
@@ -838,6 +856,10 @@ export function DeskMathStudio() {
         onDataReset={() => {
           void refreshTelemetry();
           announce("Training data reset.");
+        }}
+        onDataRestored={(message) => {
+          setNotice(message);
+          void refreshTelemetry();
         }}
         onDataError={setBackendError}
       />

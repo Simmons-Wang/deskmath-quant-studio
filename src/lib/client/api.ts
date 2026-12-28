@@ -11,6 +11,7 @@ import type {
   SpacedCard,
   WeaknessProfile,
 } from "@/lib/math";
+import type { BackupList, BackupRecords, Preferences } from "@/lib/backupFormat";
 import type {
   GameId,
   GameSessionRecord,
@@ -148,6 +149,16 @@ export const api = {
       body: JSON.stringify(body),
     }),
   exportData: async () => (await request("/api/export")).blob(),
+  restoreRecords: <L extends BackupList>(list: L, records: BackupRecords[L][]) =>
+    requestJson<{ restored: number }>("/api/restore", {
+      method: "POST",
+      body: JSON.stringify({ list, records }),
+    }),
+  restorePreferences: (preferences: Preferences) =>
+    requestJson<{ restored: number }>("/api/restore", {
+      method: "POST",
+      body: JSON.stringify({ preferences }),
+    }),
   resetTrainingData: () =>
     requestJson<{ ok: boolean }>("/api/data", { method: "DELETE" }),
   getGameSessions: (params?: { gameId?: GameId; limit?: number }) => {

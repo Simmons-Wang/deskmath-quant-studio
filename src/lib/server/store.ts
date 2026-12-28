@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { Firestore } from "@google-cloud/firestore";
 import { Storage } from "@google-cloud/storage";
+import type { BackupList, BackupRecords, Preferences } from "@/lib/backupFormat";
 import {
   DEFAULT_GEMINI_LITE_MODEL,
   DEFAULT_GEMINI_PRIMARY_MODEL,
@@ -116,13 +117,7 @@ export interface BackupSource {
   exportedAt: string;
   settings: PublicSettings;
   overview: OverviewStats;
-  lists: {
-    sessions: AsyncIterable<SessionRecord[]>;
-    attempts: AsyncIterable<AttemptRecord[]>;
-    spacedCards: AsyncIterable<SpacedCard[]>;
-    coachMessages: AsyncIterable<CoachMessageRecord[]>;
-    gameSessions: AsyncIterable<GameSessionRecord[]>;
-  };
+  lists: { [L in BackupList]: AsyncIterable<BackupRecords[L][]> };
 }
 
 export interface DeskMathStore {
@@ -162,6 +157,10 @@ export interface DeskMathStore {
   getGameSessions(limit?: number, gameId?: GameId): Promise<GameSessionRecord[]>;
   getGameStatsSummary(): Promise<GameStatsSummary>;
   exportAllData(): Promise<BackupSource>;
+  /** Adds the records that are missing here and returns how many were written. Changes nothing else. */
+  restoreRecords<L extends BackupList>(list: L, records: BackupRecords[L][]): Promise<number>;
+  /** Fills in the preferences nobody has set here yet. */
+  restorePreferences(preferences: Preferences): Promise<void>;
   resetTrainingData(): Promise<void>;
   readMedia(relativePath: string): Promise<MediaPayload | null>;
   writeMedia(
@@ -813,6 +812,32 @@ function findSessionDetail(state: LocalStoreFile, id: string) {
   return { session, attempts };
 }
 
+type AnyRecord = BackupRecords[BackupList];
+
+function recordKey(record: AnyRecord): string {
+  return "key" in record ? record.key : record.id;
+}
+
+/** Only review cards can be newer in a backup: practice moves them on, nothing else changes. */
+function shouldRestore(stored: AnyRecord | undefined, record: AnyRecord): boolean {
+  if (!stored) return true;
+  return (
+    "lastReviewedAt" in stored &&
+    "lastReviewedAt" in record &&
+    record.lastReviewedAt > stored.lastReviewedAt
+  );
+}
+
+function unsetPreferences(stored: StoredSettings, preferences: Preferences): SettingsPatch {
+  const defaults = defaultRawSettings();
+  const fields = Object.keys(preferences) as Array<keyof Preferences>;
+  return Object.fromEntries(
+    fields
+      .filter((field) => stored[field] === undefined && preferences[field] !== defaults[field])
+      .map((field) => [field, preferences[field]]),
+  );
+}
+
 async function* onePage<T>(rows: T[]): AsyncGenerator<T[]> {
   yield rows;
 }
@@ -1085,6 +1110,30 @@ export class LocalJsonStore implements DeskMathStore {
         gameSessions: onePage([...state.gameSessions].sort(newestFirst)),
       },
     };
+  }
+
+  async restoreRecords<L extends BackupList>(list: L, records: BackupRecords[L][]) {
+    return this.mutateState((state) => {
+      const rows = new Map<string, AnyRecord>();
+      for (const row of state[list] ?? []) rows.set(recordKey(row), row);
+      let restored = 0;
+      for (const record of records) {
+        if (!shouldRestore(rows.get(recordKey(record)), record)) continue;
+        rows.set(recordKey(record), record);
+        restored += 1;
+      }
+      Object.assign(state, { [list]: [...rows.values()] });
+      return restored;
+    });
+  }
+
+  async restorePreferences(preferences: Preferences) {
+    await this.mutateState((state) => {
+      state.settings = applySettingsPatch(
+        state.settings,
+        unsetPreferences(state.settings, preferences),
+      );
+    });
   }
 
   async resetTrainingData() {
@@ -1454,6 +1503,39 @@ export class GcpFirestoreStore implements DeskMathStore {
         gameSessions: this.pages<GameSessionRecord>("gameSessions", "createdAt", "desc"),
       },
     };
+  }
+
+  async restoreRecords<L extends BackupList>(list: L, records: BackupRecords[L][]) {
+    const unique = new Map<string, AnyRecord>();
+    for (const record of records) {
+      if (shouldRestore(unique.get(recordKey(record)), record)) {
+        unique.set(recordKey(record), record);
+      }
+    }
+    if (unique.size === 0) return 0;
+    const candidates = [...unique].map(([key, record]) => ({
+      record,
+      ref: list === "spacedCards" ? this.spacedCardDoc(key) : this.col(list).doc(key),
+    }));
+    return this.firestore.runTransaction(async (tx) => {
+      const docs = await tx.getAll(...candidates.map((c) => c.ref));
+      const missing = candidates.filter(({ record }, i) =>
+        shouldRestore(docs[i].data() as AnyRecord | undefined, record),
+      );
+      for (const { ref, record } of missing) tx.set(ref, record);
+      return missing.length;
+    });
+  }
+
+  async restorePreferences(preferences: Preferences) {
+    await this.firestore.runTransaction(async (tx) => {
+      const snap = await tx.get(this.settingsDoc());
+      const stored = (snap.data() ?? {}) as StoredSettings;
+      tx.set(
+        this.settingsDoc(),
+        applySettingsPatch(stored, unsetPreferences(stored, preferences)),
+      );
+    });
   }
 
   async resetTrainingData() {
