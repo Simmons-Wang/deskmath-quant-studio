@@ -13,7 +13,8 @@ import {
   getOrSynthesizeCloudTts,
   testGeminiConnection,
 } from "./gemini";
-import { LocalJsonStore } from "./store";
+import { FakeFirestore } from "./fakeFirestore";
+import { GcpFirestoreStore, LocalJsonStore } from "./store";
 
 const LITE_QUESTION = "How do I calculate 56x23 faster?";
 const PRIMARY_QUESTION = "Diagnose my overall bottleneck";
@@ -102,6 +103,32 @@ for (const [question, model] of [
     assert.equal(reply.content, "Split 23 into 20 + 3.");
   });
 }
+
+test("a coach question loads the history once", async () => {
+  const db = new FakeFirestore();
+  const gcp = new GcpFirestoreStore(db.asClient());
+  const { attempts } = await gcp.saveSessionWithAttempts({
+    mode: "visual",
+    preset: "custom",
+    format: "fixed",
+    submissionMode: "enter",
+    targetMs: 3500,
+    operations: ["mul"],
+    allowNegative: false,
+    elapsedMs: 5000,
+    attempts: [
+      { op: "mul", a: 12, b: 13, userAnswer: 1, status: "wrong", mode: "visual", reactionMs: 900 },
+    ],
+  });
+  const stored = db.docs("deskmath/v1/attempts");
+  for (let n = 0; n < 2500; n += 1) stored.set(`old-${n}`, { ...attempts[0], id: `old-${n}` });
+
+  db.documentsRead = 0;
+  const reply = await askQuantCoach(gcp, { question: PRIMARY_QUESTION });
+  assert.equal(reply.recommendedDrill?.preset, "weakness_drill");
+  // 2,000 for the statistics, 600 for the recent mistakes, and a few counts and settings.
+  assert.ok(db.documentsRead < 2700, `read ${db.documentsRead} documents`);
+});
 
 test("coach shows the text of a reply cut off by the token limit", async (t) => {
   stubGemini(t, textCandidate("- 56 x 20 = 1120\n- 56 x", "MAX_TOKENS"));

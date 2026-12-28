@@ -15,6 +15,7 @@ import type {
   SessionRecord,
   SpacedCard,
 } from "../math";
+import { weaknessProfile } from "../telemetry";
 import { backupJson } from "./backup";
 import { FakeFirestore } from "./fakeFirestore";
 import { GcpFirestoreStore, LocalJsonStore, type DeskMathStore } from "./store";
@@ -584,7 +585,7 @@ for (const [backend, open] of Object.entries(BACKENDS)) {
         [overview.totalSessions, overview.totalAttempts, overview.bestPpm, overview.recentSessions],
         [0, 0, 0, []],
       );
-      const profile = await store.getWeaknessProfile();
+      const profile = weaknessProfile(overview, await store.getSettings());
       assert.equal(profile.headline, "Baseline Calibration Ready");
       assert.deepEqual(profile.weights, { add: 1, sub: 1, mul: 1.4, div: 1.3 });
     });
@@ -636,7 +637,7 @@ for (const [backend, open] of Object.entries(BACKENDS)) {
         [["2d×2d", 5, 4], ["2d+1d_clean", 5, 0]],
       );
 
-      const profile = await store.getWeaknessProfile();
+      const profile = weaknessProfile(overview, await store.getSettings());
       assert.equal(profile.priorityOps[0], "mul");
       assert.ok(profile.weights.mul > profile.weights.add);
       assert.equal(profile.recommendedConfig.targetMs, 4000);
@@ -917,10 +918,6 @@ describe("both backends after a long history", () => {
         );
       }
       assert.deepEqual(gcp, local);
-    });
-
-    await t.test("in the weakness profile", async () => {
-      assert.deepEqual(await stores.gcp.getWeaknessProfile(), await stores.local.getWeaknessProfile());
     });
 
     await t.test("in the backup, which leaves nothing out", async () => {

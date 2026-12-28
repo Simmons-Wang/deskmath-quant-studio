@@ -1122,15 +1122,13 @@ async function main() {
       };
       const overviewRefresh = () =>
         retryPage.waitForResponse(`${BASE_URL}/api/overview`);
-      const skipThenEndDrill = async (skips: number) => {
-        await retryPage.locator(".equation-display").waitFor();
+      const skipThenEndDrill = async (skips: number, page = retryPage) => {
+        await page.locator(".equation-display").waitFor();
         for (let i = 0; i < skips; i += 1) {
-          await retryPage.getByRole("button", { name: /Skip/i }).tap();
+          await page.getByRole("button", { name: /Skip/i }).tap();
         }
-        await retryPage.getByRole("button", { name: /End Drill/i }).tap();
-        await retryPage
-          .getByRole("heading", { name: "Session Debrief" })
-          .waitFor();
+        await page.getByRole("button", { name: /End Drill/i }).tap();
+        await page.getByRole("heading", { name: "Session Debrief" }).waitFor();
       };
 
       await retryPage.goto(BASE_URL, { waitUntil: "networkidle" });
@@ -1336,7 +1334,74 @@ async function main() {
       await restoreCtx.close();
 
       // =====================================================================
-      // 5. Private instance: a second server that requires sign-in
+      // 5. Only what changed is loaded again (390x844)
+      // =====================================================================
+      console.log("==> Verifying what is loaded again after a drill and a review (390x844)...");
+      const reloadCtx = await browser.newContext(IPHONE_CONTEXT);
+      const reloadPage = await reloadCtx.newPage();
+      reloadPage.on("console", (m) => {
+        if (m.type() === "error") consoleErrors.push(`[Reload] ${m.text()}`);
+      });
+      reloadPage.on("pageerror", (e) => pageErrors.push(`[Reload] ${e.message}`));
+      let loads: string[] = [];
+      const sentTargets: number[] = [];
+      reloadPage.on("request", (r) => {
+        const { pathname } = new URL(r.url());
+        if (r.method() === "GET" && pathname.startsWith("/api/")) loads.push(pathname);
+        if (r.method() === "POST" && pathname === "/api/sessions") {
+          sentTargets.push((r.postDataJSON() as { targetMs: number }).targetMs);
+        }
+      });
+
+      await reloadPage.goto(BASE_URL, { waitUntil: "networkidle" });
+      await reloadPage.getByRole("button", { name: /Zetamac 120s Sprint/ }).tap();
+      await reloadPage.getByRole("button", { name: "Start Drill" }).tap();
+      loads = [];
+      const statsLoaded = reloadPage.waitForResponse(`${BASE_URL}/api/overview`);
+      await skipThenEndDrill(2, reloadPage);
+      await statsLoaded;
+      await reloadPage.getByText(/^Logged to /).waitFor();
+      assert.deepEqual(loads.sort(), ["/api/overview", "/api/sr-deck"]);
+
+      const statsLoadedAgain = reloadPage.waitForResponse(`${BASE_URL}/api/overview`);
+      await reloadPage.getByRole("button", { name: "Run Again" }).tap();
+      await skipThenEndDrill(1, reloadPage);
+      await statsLoadedAgain;
+      assert.deepEqual(sentTargets, [2200, 2200], "Saving a drill must not change its pace target");
+
+      // Reviewing a mistake changes the badge once, even after a double tap, and loads no history
+      const badge = reloadPage.locator("nav.app-nav .nav-badge");
+      await reloadPage.waitForLoadState("networkidle");
+      const unreviewed = Number(await badge.textContent());
+      await reloadPage.locator("nav.app-nav").getByText("Mistakes").tap();
+      await reloadPage.getByRole("button", { name: "Mark Reviewed" }).waitFor();
+      loads = [];
+      const held: Array<() => Promise<void>> = [];
+      await reloadPage.route("**/api/attempts/*", (route) => {
+        held.push(() => route.continue());
+      });
+      await reloadPage.getByRole("button", { name: "Mark Reviewed" }).tap();
+      await reloadPage.getByRole("button", { name: "Mark Reviewed" }).tap();
+      assert.equal(held.length, 2);
+      for (const release of held) {
+        const answered = reloadPage.waitForResponse((r) => r.request().method() === "PATCH");
+        await release();
+        await answered;
+      }
+      await reloadPage.unroute("**/api/attempts/*");
+      await badge.getByText(String(unreviewed - 1), { exact: true }).waitFor();
+      await reloadPage.locator("#mistake-note").fill("Round first");
+      const noteSaved = reloadPage.waitForResponse((r) => r.request().method() === "PATCH");
+      await reloadPage.locator("#mistake-note").press("Enter");
+      await noteSaved;
+      assert.equal(await badge.textContent(), String(unreviewed - 1), "It was reviewed already");
+      assert.deepEqual(loads, []);
+      await reloadPage.reload({ waitUntil: "networkidle" });
+      assert.equal(await badge.textContent(), String(unreviewed - 1), "The server counts the same");
+      await reloadCtx.close();
+
+      // =====================================================================
+      // 6. Private instance: a second server that requires sign-in
       // =====================================================================
       console.log("==> Verifying the sign-in screen of a locked instance...");
       await verifyLockedInstance(browser, { consoleErrors, pageErrors, server5xx });

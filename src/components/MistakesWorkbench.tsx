@@ -35,7 +35,7 @@ interface MistakesWorkbenchProps {
   onClearSessionFilter: () => void;
   onAskCoachAboutAttempt: (attemptId: string, promptText?: string) => void;
   onDrillMistakes?: () => Promise<void> | void;
-  onAttemptUpdated: () => void;
+  onAttemptUpdated: (before: AttemptRecord, after: AttemptRecord) => void;
 }
 
 type SortKey = "createdAt" | "reactionMs" | "op" | "errorCategory" | "reviewed";
@@ -177,12 +177,20 @@ export function MistakesWorkbench({
     setActionError(null);
   }, []);
 
+  // The latest version of each changed attempt. Two changes can overlap, as in a double tap, and the
+  // second must not count as reviewing it again.
+  const changedRef = useRef(new Map<string, AttemptRecord>());
+  const showUpdated = (before: AttemptRecord, after: AttemptRecord) => {
+    setAttempts((prev) => prev.map((x) => (x.id === after.id ? after : x)));
+    onAttemptUpdated(changedRef.current.get(after.id) ?? before, after);
+    changedRef.current.set(after.id, after);
+  };
+
   const toggleReviewed = async (att: AttemptRecord) => {
     setActionError(null);
     try {
       const res = await api.updateAttempt(att.id, { reviewed: !att.reviewed });
-      setAttempts((prev) => prev.map((x) => (x.id === att.id ? res.attempt : x)));
-      onAttemptUpdated();
+      showUpdated(att, res.attempt);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not update review status",
@@ -200,10 +208,7 @@ export function MistakesWorkbench({
         note: noteDraft.trim() || null,
         reviewed: true,
       });
-      setAttempts((prev) =>
-        prev.map((x) => (x.id === selectedAttempt.id ? res.attempt : x)),
-      );
-      onAttemptUpdated();
+      showUpdated(selectedAttempt, res.attempt);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not save reflection note",
