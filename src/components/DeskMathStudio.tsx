@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -25,6 +25,7 @@ import {
   DRILL_PRESETS,
   formatPatternLabel,
   getTargetedDrillMeta,
+  type AttemptRecord,
   type ClassicTargetedDrillId,
   type DrillConfig,
   type Operation,
@@ -34,7 +35,6 @@ import {
   type RecommendedDrill,
   type SaveSessionInput,
   type SpacedCard,
-  type WeaknessProfile,
 } from "@/lib/math";
 import {
   buildOtExamConfig,
@@ -46,6 +46,7 @@ import {
   buildProbDrillConfig,
   getProbDrillMeta,
 } from "@/lib/probDrills";
+import { isUnreviewedIssue, weaknessProfile } from "@/lib/telemetry";
 import { api, setAuthTokenGetter } from "@/lib/client/api";
 import {
   getFirebaseClientAuth,
@@ -132,7 +133,6 @@ export function DeskMathStudio() {
     storageBackend: "local",
   });
   const [overview, setOverview] = useState<OverviewStats | null>(null);
-  const [weakness, setWeakness] = useState<WeaknessProfile | null>(null);
   const [spacedCards, setSpacedCards] = useState<SpacedCard[]>([]);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -216,31 +216,51 @@ export function DeskMathStudio() {
     document.title = titles[activeView];
   }, [activeView]);
 
-  const refreshTelemetry = useCallback(async () => {
+  const { targetMs, speechRate } = settings;
+  const weakness = useMemo(
+    () => overview && weaknessProfile(overview, { targetMs, speechRate }),
+    [overview, targetMs, speechRate],
+  );
+
+  /** Loads what a saved drill changes, or everything. The history behind it is large, so load no more than needed. */
+  const refreshTelemetry = useCallback(async (changed: "drills" | "everything") => {
     try {
-      const [ov, wk, st, gs, sr] = await Promise.all([
+      const [ov, sr, rest] = await Promise.all([
         api.getOverview(),
-        api.getWeaknessProfile(),
-        api.getSettings(),
-        api.getGameSessions({ limit: 20 }),
         api.getSpacedDeck(),
+        changed === "everything"
+          ? Promise.all([api.getSettings(), api.getGameSessions({ limit: 20 })])
+          : null,
       ]);
       setOverview(ov);
-      setWeakness(wk);
-      setSettings(st);
-      setGameStats(gs.summary);
       setSpacedCards(sr.cards);
-      setConfig((prev) => ({
-        ...prev,
-        targetMs: st.targetMs,
-        speechRate: st.speechRate,
-      }));
+      if (rest) {
+        const [st, gs] = rest;
+        setSettings(st);
+        setGameStats(gs.summary);
+        setConfig((prev) => ({
+          ...prev,
+          targetMs: st.targetMs,
+          speechRate: st.speechRate,
+        }));
+      }
       setBackendError(null);
     } catch (err) {
       setBackendError(
         err instanceof Error ? err.message : "Unable to load telemetry",
       );
     }
+  }, []);
+
+  const handleAttemptUpdated = useCallback((before: AttemptRecord, after: AttemptRecord) => {
+    const change = Number(isUnreviewedIssue(after)) - Number(isUnreviewedIssue(before));
+    setOverview(
+      (prev) =>
+        prev && {
+          ...prev,
+          unreviewedIssuesCount: Math.max(0, prev.unreviewedIssuesCount + change),
+        },
+    );
   }, []);
 
   const handleSaveLost = useCallback(
@@ -268,7 +288,7 @@ export function DeskMathStudio() {
     setRetryingDrills(false);
     if (saved > 0) {
       announce(saved === 1 ? "Drill saved." : `${saved} drills saved.`);
-      await refreshTelemetry();
+      await refreshTelemetry("drills");
     }
   };
 
@@ -285,7 +305,7 @@ export function DeskMathStudio() {
 
         if (!cfg.authRequired) {
           setAuthLoading(false);
-          await refreshTelemetry();
+          await refreshTelemetry("everything");
           return;
         }
 
@@ -304,7 +324,7 @@ export function DeskMathStudio() {
           if (user) {
             setAuthTokenGetter(() => user.getIdToken());
             setAuthLoading(false);
-            await refreshTelemetry();
+            await refreshTelemetry("everything");
           } else {
             setAuthTokenGetter(null);
             setAuthLoading(false);
@@ -727,7 +747,7 @@ export function DeskMathStudio() {
               weakness?.weights ?? { add: 1, sub: 1, mul: 1.4, div: 1.3 }
             }
             onSessionSaved={() => {
-              void refreshTelemetry();
+              void refreshTelemetry("drills");
             }}
             onSaveLost={handleSaveLost}
             onOpenMistakes={(sid) => {
@@ -775,7 +795,7 @@ export function DeskMathStudio() {
               setActiveView("coach");
             }}
             onDrillMistakes={handleStartMistakeReplay}
-            onAttemptUpdated={() => void refreshTelemetry()}
+            onAttemptUpdated={handleAttemptUpdated}
           />
         )}
 
@@ -854,12 +874,12 @@ export function DeskMathStudio() {
         systemDark={systemDark}
         onThemeChange={handleThemeChange}
         onDataReset={() => {
-          void refreshTelemetry();
+          void refreshTelemetry("everything");
           announce("Training data reset.");
         }}
         onDataRestored={(message) => {
           setNotice(message);
-          void refreshTelemetry();
+          void refreshTelemetry("everything");
         }}
         onDataError={setBackendError}
       />

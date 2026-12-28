@@ -9,7 +9,6 @@ import type {
   SaveSessionInput,
   SessionRecord,
   SpacedCard,
-  WeaknessProfile,
 } from "@/lib/math";
 import type { BackupList, BackupRecords, Preferences } from "@/lib/backupFormat";
 import type {
@@ -70,7 +69,6 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   getAuthConfig: () => requestJson<PublicAuthConfig>("/api/auth/config"),
   getOverview: () => requestJson<OverviewStats>("/api/overview"),
-  getWeaknessProfile: () => requestJson<WeaknessProfile>("/api/weakness-profile"),
   getSpacedDeck: () =>
     requestJson<{ cards: SpacedCard[] }>("/api/sr-deck"),
   saveSession: (payload: SaveSessionInput) =>

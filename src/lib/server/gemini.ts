@@ -19,6 +19,7 @@ import {
   isProbPatternTag,
   mapPatternTagToProbTopic,
 } from "@/lib/probDrills";
+import { weaknessProfile } from "@/lib/telemetry";
 import { logError } from "./log";
 import type { DeskMathStore } from "./store";
 
@@ -373,10 +374,10 @@ export async function askQuantCoach(
   store: DeskMathStore,
   params: AskCoachParams,
 ): Promise<CoachReply> {
-  const [overview, weakness, recentIssues, geminiCfg, focusAttempt] =
+  const [overview, settings, recentIssues, geminiCfg, focusAttempt] =
     await Promise.all([
       store.getOverviewStats(),
-      store.getWeaknessProfile(),
+      store.getSettings(),
       store.getAttempts({ issueFilter: "issues", limit: 10 }),
       store.getEffectiveGeminiConfig(),
       params.focusAttemptId
@@ -387,7 +388,7 @@ export async function askQuantCoach(
   const builtin = buildBuiltinCoachReply(
     params.question,
     overview,
-    weakness,
+    weaknessProfile(overview, settings),
     recentIssues,
     focusAttempt,
   );
