@@ -8,6 +8,7 @@ import { listEnglishVoices } from "@/lib/client/audioEngine";
 import { downloadExport } from "@/lib/client/export";
 import { attachValidationSync } from "@/lib/client/validation";
 import { NativeDialog } from "./NativeDialog";
+import { RestoreBackup } from "./RestoreBackup";
 
 export type ThemePreference = "system" | "light" | "dark";
 type SettingsTabId = "general" | "voice" | "ai" | "data";
@@ -28,7 +29,8 @@ interface SettingsModalProps {
   systemDark: boolean;
   onThemeChange: (pref: ThemePreference) => void;
   onDataReset: () => void;
-  /** An export or reset failed after the dialog was closed, so it cannot show the error itself. */
+  onDataRestored: (message: string) => void;
+  /** An export, restore or reset failed after the dialog was closed, so it cannot show the error itself. */
   onDataError: (message: string) => void;
 }
 
@@ -58,6 +60,7 @@ function SettingsFormBody({
   systemDark,
   onThemeChange,
   onDataReset,
+  onDataRestored,
   onDataError,
   requestClose,
 }: SettingsModalProps & { requestClose: () => void }) {
@@ -610,6 +613,14 @@ function SettingsFormBody({
           The backup holds every drill, question, review card, game and coach
           message, plus your settings. It never includes your Gemini key.
         </p>
+        <RestoreBackup
+          onStart={() => setFormError(null)}
+          onError={showDataError}
+          onRestored={(message) => {
+            onDataRestored(message);
+            if (mountedRef.current) requestClose();
+          }}
+        />
 
         <div className="danger-zone">
           <div>

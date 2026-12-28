@@ -1,7 +1,5 @@
+import { BACKUP_VERSION } from "@/lib/backupFormat";
 import type { BackupSource } from "./store";
-
-/** Raise this when the shape of the file changes, so a reader can tell old backups apart. */
-const BACKUP_VERSION = 1;
 
 /**
  * Writes a backup as JSON, piece by piece, with one record per line. The closing brace comes

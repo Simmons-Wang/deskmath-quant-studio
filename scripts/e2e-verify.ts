@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
+import { readBackup } from "../src/lib/backupFormat";
 import type { AttemptRecord, OverviewStats, SessionRecord } from "../src/lib/math";
 
 const PORT = 3099;
@@ -1255,7 +1256,72 @@ async function main() {
       await retryCtx.close();
 
       // =====================================================================
-      // 4. Private instance: a second server that requires sign-in
+      // 4. Backup round trip (390x844): export, wipe, restore through Settings
+      // =====================================================================
+      console.log("==> Verifying restore from a backup (390x844)...");
+      const restoreCtx = await browser.newContext(IPHONE_CONTEXT);
+      const restorePage = await restoreCtx.newPage();
+      restorePage.on("console", (m) => {
+        if (m.type() === "error") consoleErrors.push(`[Restore] ${m.text()}`);
+      });
+      restorePage.on("pageerror", (e) => pageErrors.push(`[Restore] ${e.message}`));
+      restorePage.on("response", (r) => {
+        if (r.status() >= 500) server5xx.push(`[Restore] ${r.status()} ${r.url()}`);
+      });
+      const exportText = async () => (await fetch(`${BASE_URL}/api/export`)).text();
+      const listsIn = (json: string) => {
+        const lists = readBackup(json).lists;
+        lists.spacedCards.sort((a, b) => a.key.localeCompare(b.key));
+        return lists;
+      };
+      const backupText = await exportText();
+      const everything = listsIn(backupText);
+      for (const [list, records] of Object.entries(everything)) {
+        assert.ok(records.length > 0, `The E2E run should have stored some ${list}`);
+      }
+      const wiped = await fetch(`${BASE_URL}/api/data`, { method: "DELETE" });
+      assert.equal(wiped.status, 200);
+
+      const openDataTab = async () => {
+        await restorePage.getByRole("button", { name: "Settings", exact: true }).tap();
+        await restorePage.getByRole("tab", { name: "Data" }).tap();
+      };
+      const chooseBackup = (name: string, content: string) =>
+        restorePage.locator('input[type="file"]').setInputFiles({
+          name,
+          mimeType: "application/json",
+          buffer: Buffer.from(content),
+        });
+      await restorePage.goto(BASE_URL, { waitUntil: "networkidle" });
+      await openDataTab();
+      await chooseBackup("half.json", backupText.slice(0, -100));
+      await restorePage.getByRole("alert").getByText(/Backup not opened: .*cut short/).waitFor();
+
+      await chooseBackup("deskmath-export.json", backupText);
+      const chosenBackup = restorePage.getByRole("group", { name: "Chosen backup" });
+      await chosenBackup.getByText(`${everything.sessions.length} drills`).waitFor();
+      assert.equal(await restorePage.getByText(/Backup not opened/).count(), 0);
+      await assertNoHorizontalOverflow(restorePage, "iPhone Restore");
+      await restorePage.screenshot({ path: path.join(SHOTS_DIR, "iphone_10_restore.png") });
+      await chosenBackup.getByRole("button", { name: "Restore" }).tap();
+      const total = Object.values(everything).reduce((sum, list) => sum + list.length, 0);
+      await restorePage
+        .getByRole("status")
+        .getByText(`Backup restored: ${total.toLocaleString("en-US")} records added, 0 were already here.`)
+        .waitFor();
+      assert.equal(await restorePage.locator("dialog[open]").count(), 0);
+      assert.deepEqual(listsIn(await exportText()), everything);
+
+      // Restoring the same file again changes nothing
+      await openDataTab();
+      await chooseBackup("deskmath-export.json", backupText);
+      await chosenBackup.getByRole("button", { name: "Restore" }).tap();
+      await restorePage.getByRole("status").getByText(/: 0 records added/).waitFor();
+      assert.deepEqual(listsIn(await exportText()), everything);
+      await restoreCtx.close();
+
+      // =====================================================================
+      // 5. Private instance: a second server that requires sign-in
       // =====================================================================
       console.log("==> Verifying the sign-in screen of a locked instance...");
       await verifyLockedInstance(browser, { consoleErrors, pageErrors, server5xx });
