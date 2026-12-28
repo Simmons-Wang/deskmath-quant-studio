@@ -222,6 +222,7 @@ export function CoachWorkbench({
         {coachError && (
           <div
             className="feedback-banner feedback-err"
+            role="alert"
             style={{ marginBlockEnd: "0.6rem" }}
           >
             <XCircle size={15} aria-hidden="true" />
