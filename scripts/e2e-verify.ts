@@ -1073,7 +1073,9 @@ async function main() {
       const retryPage = await retryCtx.newPage();
       retryPage.on("console", (m) => {
         // The browser logs the requests we fail on purpose; any other error still counts.
-        const failedOnPurpose = [`${BASE_URL}/api/sessions`, `${BASE_URL}/api/data`];
+        const failedOnPurpose = ["sessions", "data", "coach/ask"].map(
+          (route) => `${BASE_URL}/api/${route}`,
+        );
         if (m.type() === "error" && !failedOnPurpose.includes(m.location().url)) {
           consoleErrors.push(`[Retry] ${m.text()}`);
         }
@@ -1252,6 +1254,19 @@ async function main() {
       assert.equal(resetRequests, 1, "A second tap must not send a second reset");
       assert.equal(await retryPage.getByText("Training data reset.").count(), 0);
       assert.equal((await listSessions()).length, sessionsBeforeReset);
+
+      // A question the server refuses says why and stays in the box, so it can be shortened
+      await retryPage.locator("nav.app-nav").getByText("Coach").tap();
+      const questionBox = retryPage.locator("#coach-question-input");
+      const longQuestion = "Why? ".repeat(1000).trim();
+      await questionBox.fill(longQuestion);
+      await questionBox.press("Enter");
+      await retryPage
+        .getByRole("alert")
+        .getByText("question must be at most 4,000 characters long.")
+        .waitFor();
+      assert.equal(await questionBox.inputValue(), longQuestion);
+      await assertNoHorizontalOverflow(retryPage, "iPhone refused coach question");
 
       await retryCtx.close();
 

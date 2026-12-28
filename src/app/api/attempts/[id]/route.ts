@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyApiRequest } from "@/lib/server/auth";
+import { attemptPatch, readBody, readId } from "@/lib/server/requests";
 import { getStore } from "@/lib/server/store";
 
 export const dynamic = "force-dynamic";
@@ -13,19 +14,12 @@ export async function PATCH(
     return NextResponse.json({ error: caller.error }, { status: caller.status });
   }
 
-  const { id } = await params;
-  const body = (await request.json().catch(() => null)) as {
-    reviewed?: boolean;
-    note?: string | null;
-  } | null;
-  if (!body) {
-    return NextResponse.json({ error: "Missing patch body" }, { status: 400 });
-  }
+  const id = await readId(params);
+  if (id instanceof NextResponse) return id;
+  const patch = await readBody(request, attemptPatch);
+  if (patch instanceof NextResponse) return patch;
 
-  const updated = await getStore().updateAttempt(id, {
-    reviewed: body.reviewed,
-    note: body.note,
-  });
+  const updated = await getStore().updateAttempt(id, patch);
   if (!updated) {
     return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
   }

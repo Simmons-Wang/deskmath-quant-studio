@@ -250,7 +250,8 @@ export interface PresetMeta {
 }
 
 export interface AttemptInput {
-  seq: number;
+  /** Position in the drill, counted from 1. Without it, the order they are sent in counts. */
+  seq?: number;
   op: Operation;
   a: number;
   b: number;

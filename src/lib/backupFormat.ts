@@ -1,13 +1,36 @@
-import { isValidGameId, type GameSessionRecord } from "./games/types";
+import {
+  answerKind,
+  anyNumber,
+  date,
+  flag,
+  id,
+  isObject,
+  listOf,
+  minuteSplit,
+  nullable,
+  number,
+  numbersByName,
+  object,
+  oneOf,
+  operation,
+  optional,
+  text,
+  trainingMode,
+  when,
+  type Fields,
+  type Read,
+} from "./fields";
+import { isValidGameId, type GameId, type GameSessionRecord } from "./games/types";
 import {
   ERROR_CATEGORY_LABEL,
   type AttemptRecord,
   type CoachMessageRecord,
-  type MinuteSplit,
+  type ErrorCategory,
   type PublicSettings,
   type RecommendedDrill,
   type SessionRecord,
   type SpacedCard,
+  type TargetedDrillId,
 } from "./math";
 
 /** Raise this when the shape of the file changes, so a reader can tell old backups apart. */
@@ -47,82 +70,16 @@ export interface Backup {
   unreadable: number;
 }
 
-/** Returns the value with nothing unknown in it, or throws if the app could not use it. */
-type Read = (value: unknown) => unknown;
-/** One reader per field, so adding a field to a record without a check does not compile. */
-type Fields<T> = { [K in keyof Required<T>]: Read };
+const storedText = text(100_000);
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-const when =
-  (accepts: (value: unknown) => boolean): Read =>
-  (value) => {
-    if (!accepts(value)) throw new Error("Unexpected value");
-    return value;
-  };
-const optional =
-  (read: Read): Read =>
-  (value) =>
-    value === undefined ? undefined : read(value);
-const nullable =
-  (read: Read): Read =>
-  (value) =>
-    value === null ? null : read(value);
-const listOf =
-  (read: Read): Read =>
-  (value) => {
-    if (!Array.isArray(value) || value.length > 1000) throw new Error("Unexpected list");
-    return value.map(read);
-  };
-const object =
-  <T>(fields: Fields<T>): Read =>
-  (value) => {
-    if (!isObject(value)) throw new Error("Unexpected value");
-    const clean: Record<string, unknown> = {};
-    for (const [name, read] of Object.entries<Read>(fields)) {
-      const field = read(value[name]);
-      if (field !== undefined) clean[name] = field;
-    }
-    return clean;
-  };
-
-const number = when((v) => Number.isFinite(v));
-const flag = when((v) => typeof v === "boolean");
-const text = when((v) => typeof v === "string" && v.length <= 100_000);
-const oneOf = (...values: unknown[]) => when((v) => values.includes(v));
-// Record IDs become Firestore document IDs, which may not hold a slash or look like __this__.
-const id = when((v) => typeof v === "string" && /^(?!__)[\w-]{1,200}$/.test(v));
-// Dates are compared as text, so they must all have this form.
-const date = when(
-  (v) =>
-    typeof v === "string" &&
-    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(v) &&
-    Number.isFinite(Date.parse(v)),
-);
-const operation = oneOf("add", "sub", "mul", "div");
-const trainingMode = oneOf("visual", "voice_keys", "voice_handsfree");
-const answerKind = oneOf(
-  "integer",
-  "decimal",
-  "fraction",
-  "probability",
-  "comparison",
-  "estimate",
-);
-const numbersByName = when(
-  (v) => isObject(v) && Object.values(v).every((n) => Number.isFinite(n)),
-);
-
-const READERS: { [L in BackupList]: Read } = {
+const READERS: { [L in BackupList]: Read<BackupRecords[L]> } = {
   sessions: object<SessionRecord>({
     id,
     createdAt: date,
     mode: trainingMode,
-    preset: text,
-    format: text,
-    submissionMode: text,
+    preset: storedText,
+    format: storedText,
+    submissionMode: storedText,
     durationLimitSec: nullable(number),
     questionLimit: nullable(number),
     targetMs: number,
@@ -140,22 +97,11 @@ const READERS: { [L in BackupList]: Read } = {
     medianMs: number,
     p90Ms: number,
     netScore: optional(nullable(number)),
-    scoringRule: optional(nullable(text)),
+    scoringRule: optional(nullable(storedText)),
     passTarget: optional(nullable(number)),
     passed: optional(nullable(flag)),
     responseFormat: optional(oneOf("numeric", "mcq")),
-    minuteSplits: optional(
-      listOf(
-        object<MinuteSplit>({
-          minute: number,
-          attempted: number,
-          correct: number,
-          wrong: number,
-          accuracyPct: number,
-          meanMs: number,
-        }),
-      ),
-    ),
+    minuteSplits: optional(listOf(minuteSplit)),
   }),
   attempts: object<AttemptRecord>({
     id,
@@ -165,38 +111,41 @@ const READERS: { [L in BackupList]: Read } = {
     op: operation,
     a: number,
     b: number,
-    correctAnswer: number,
-    userAnswer: nullable(number),
-    rawInput: nullable(text),
+    correctAnswer: anyNumber,
+    userAnswer: nullable(anyNumber),
+    rawInput: nullable(storedText),
     status: oneOf("correct", "wrong", "skipped", "timeout"),
     mode: trainingMode,
     reactionMs: number,
     processingMs: nullable(number),
     firstKeystrokeMs: optional(nullable(number)),
     backspaceCount: optional(number),
-    promptText: optional(nullable(text)),
-    expectedDisplay: optional(nullable(text)),
+    promptText: optional(nullable(storedText)),
+    expectedDisplay: optional(nullable(storedText)),
     answerKind: optional(answerKind),
     elapsedAtSec: optional(nullable(number)),
-    srKey: optional(nullable(text)),
+    srKey: optional(nullable(storedText)),
     isSlow: flag,
-    errorCategory: oneOf(...Object.keys(ERROR_CATEGORY_LABEL)),
-    patternTag: text,
-    trickSummary: text,
+    errorCategory: oneOf(...(Object.keys(ERROR_CATEGORY_LABEL) as ErrorCategory[])),
+    patternTag: storedText,
+    trickSummary: storedText,
     reviewed: flag,
-    note: nullable(text),
+    note: nullable(storedText),
   }),
   spacedCards: object<SpacedCard>({
-    key: when((v) => typeof v === "string" && v.length > 0 && v.length <= 500),
-    promptText: text,
-    expectedDisplay: text,
-    answer: number,
+    key: when<string>(
+      (v) => typeof v === "string" && v.length > 0 && v.length <= 500,
+      "must be text of 1 to 500 characters",
+    ),
+    promptText: storedText,
+    expectedDisplay: storedText,
+    answer: anyNumber,
     answerKind,
     op: operation,
     a: number,
     b: number,
-    patternTag: text,
-    trickSummary: text,
+    patternTag: storedText,
+    trickSummary: storedText,
     intervalDays: number,
     easeFactor: number,
     repetitions: number,
@@ -209,29 +158,29 @@ const READERS: { [L in BackupList]: Read } = {
     id,
     createdAt: date,
     role: oneOf("user", "assistant"),
-    content: text,
-    focusAttemptId: nullable(text),
+    content: storedText,
+    focusAttemptId: nullable(storedText),
     provider: oneOf("builtin", "gemini"),
-    modelUsed: optional(nullable(text)),
+    modelUsed: optional(nullable(storedText)),
     recommendedDrill: nullable(
       object<RecommendedDrill>({
-        label: text,
+        label: storedText,
         preset: oneOf("weakness_drill", "custom", "targeted"),
         operations: listOf(operation),
         mode: optional(trainingMode),
         operationWeights: optional(numbersByName),
         targetMs: optional(number),
-        targetedDrillId: optional(text),
-        targetPatternTag: optional(text),
+        targetedDrillId: optional(storedText as Read<TargetedDrillId>),
+        targetPatternTag: optional(storedText),
       }),
     ),
   }),
   gameSessions: object<GameSessionRecord>({
     id,
     createdAt: date,
-    gameId: when(isValidGameId),
-    mode: text,
-    difficulty: text,
+    gameId: when<GameId>(isValidGameId, "is not a known game"),
+    mode: storedText,
+    difficulty: storedText,
     rounds: number,
     netPnl: number,
     unit: oneOf("usd", "pts", "bb"),
@@ -245,7 +194,7 @@ const READERS: { [L in BackupList]: Read } = {
 const PREFERENCE_READERS: Fields<Preferences> = {
   targetMs: number,
   speechRate: number,
-  voiceName: text,
+  voiceName: storedText,
   soundEnabled: flag,
   showTimingBar: flag,
 };
@@ -257,7 +206,7 @@ export function isBackupList(name: unknown): name is BackupList {
 /** Checks one record from a backup and drops anything unknown in it. Null means unusable. */
 export function cleanRecord<L extends BackupList>(list: L, value: unknown): BackupRecords[L] | null {
   try {
-    return READERS[list](value) as BackupRecords[L];
+    return READERS[list](value);
   } catch {
     return null;
   }
@@ -267,7 +216,7 @@ export function cleanRecord<L extends BackupList>(list: L, value: unknown): Back
 export function cleanPreferences(value: unknown): Preferences {
   const clean: Record<string, unknown> = {};
   if (!isObject(value)) return clean;
-  for (const [name, read] of Object.entries<Read>(PREFERENCE_READERS)) {
+  for (const [name, read] of Object.entries<Read<unknown>>(PREFERENCE_READERS)) {
     try {
       if (value[name] !== undefined) clean[name] = read(value[name]);
     } catch {
