@@ -10,6 +10,10 @@ Full-stack quantitative trading mental-math trainer built with **Next.js 16 (App
   - **Visual Mode**: High-contrast tabular equation stage with real-time pace bar and live attempt tape.
   - **Voice: Audio + Keys**: Spoken equations (`0.8×–2.0×`) via Web Speech or Google Cloud Neural TTS with Blind Audio toggle and split timing (`reactionMs` vs post-speech `processingMs`).
   - **Voice: Hands-Free**: Speech synthesis + `SpeechRecognition` integer/command parser (`skip`, `repeat`, `stop`) with seamless keyboard/keypad fallback.
+- **Beyond Arithmetic**:
+  - **OT Exams & Quant Tracks**: Timed screens in the style of trading-firm online tests (such as Optiver 80-in-8) with their scoring rules, plus tracks for decimals and fractions, sequences, estimation, chained totals and options math.
+  - **Probability & EV**: Dice, cards, Bayes, expected value, stopping and odds drills at three difficulty levels.
+  - **Spaced Review**: Missed and slow problems come back as review cards on a spaced-repetition schedule.
 - **Mistake Review & Tiered Google Gemini Coach**:
   - Filterable, sortable mistake & slow-solve workbench (`Carry / Place-Value Slip`, `Units-Digit Slip`, `Sign Inversion`, `Slow Process Speed`), step-by-step left-to-right mental trick decomposition, trader notes, and inline **Practice Similar** sibling drills.
   - Tiered **Google AI Gemini** coach (`GEMINI_PRIMARY_MODEL` for deep bottleneck diagnostics & drill plans; `GEMINI_LITE_MODEL` for fast mistake Q&A) with deterministic fallback (`ALLOW_LOCAL_AI_FALLBACK=true`).
@@ -20,7 +24,9 @@ Full-stack quantitative trading mental-math trainer built with **Next.js 16 (App
   - **ETF Arbitrage**: Weighted basket NAV estimation, bid/ask mispricing, speed bonus race against 3 AI traders.
   - **Two-Way Market**: Cards, coin flips, and dice in Market Taking and Market Making modes with EV reference and P&L/responsiveness checks.
   - **Trading Game**: Rotational and Open Outcry market making on partially hidden hands against 3 bots with market events and self-reported P&L verification.
+  - **Poker Lab**: Texas Hold'em basics, outs, pot odds, EV, preflop ranges and postflop spots, plus live heads-up play.
   - Game session stats persist across both `LocalJsonStore` and `GcpFirestoreStore` (`/api/games/sessions`) and surface in **Analytics**.
+- **Backup & Restore**: Settings → Data exports your drills, notes, review cards, coach messages, game results and preferences as one JSON file, and restores them on any instance. Of your Gemini key, the file holds only the first and last four characters. A restore only adds what is missing, except that a review card reviewed more recently in the backup replaces the older one.
 
 ---
 
@@ -43,7 +49,7 @@ chmod +x scripts/deploy-gcp.sh
 1. **APIs**: Cloud Run, Cloud Build, Artifact Registry, Firestore, Cloud Storage, Secret Manager, and Cloud Text-to-Speech.
 2. **Least-Privilege Service Account**: `roles/datastore.user`, `roles/storage.objectAdmin`, `roles/secretmanager.secretAccessor`.
 3. **Cloud Firestore (Native, `us-central1`)** & **GCS Bucket** (uniform bucket-level access).
-4. **Artifact Registry** with a 2-image cleanup policy (fits Google Cloud Always-Free 0.5 GB limit).
+4. **Artifact Registry** with a cleanup policy that keeps this service's latest 2 images and deletes older ones within about a day (to stay near the Always-Free 0.5 GB limit). Cloud Run keeps its own copy of the images it runs.
 5. **Secret Manager** (`deskmath-gemini-api-key`, when provided) + **Cloud Run** deployment (`--min-instances=0 --max-instances=2 --cpu=1 --memory=512Mi`) + live `/api/health` smoke check.
 
 ### Option C: Auto-Deploy via GitHub Actions

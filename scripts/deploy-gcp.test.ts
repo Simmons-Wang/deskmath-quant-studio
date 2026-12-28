@@ -19,6 +19,11 @@ case "$*" in
   "billing projects describe"*) echo True ;;
   "secrets versions access"*) [[ "$FAKE_SECRET_EXISTS" == "yes" ]] ;;
   "run services describe"*) echo "https://deskmath.example.test" ;;
+  *set-cleanup-policies*)
+    for arg in "$@"; do
+      if [[ "$arg" == --policy=* ]]; then cat "\${arg#--policy=}" > "$CALL_LOG.policy"; fi
+    done
+    exit "\${FAKE_POLICY_STATUS:-0}" ;;
 esac
 `;
 const FAKE_CURL = `#!/bin/bash
@@ -200,6 +205,26 @@ test("the Gemini key secret replaces a plain GEMINI_API_KEY setting", { skip }, 
 
   const withoutSecret = deployFlags(deploy({}));
   assert.equal(withoutSecret.some((flag) => flag.includes("GEMINI_API_KEY")), false);
+});
+
+test("old images of this service are deleted, except the latest two", { skip }, () => {
+  const run = deploy({ SERVICE_NAME: "my-math" });
+  assert.equal(run.status, 0, run.output);
+  const call = run.calls.find((args) => args.includes("set-cleanup-policies"));
+  assert.ok(call?.includes("deskmath-repo") && call.includes("--no-dry-run"));
+  // A Keep policy deletes nothing by itself. The names leave other apps in the repository alone.
+  const only = { packageNamePrefixes: ["my-math"] };
+  const policies = JSON.parse(fs.readFileSync(path.join(root, "calls.log.policy"), "utf8"));
+  assert.deepEqual(policies, [
+    { name: "delete-old", action: { type: "Delete" }, condition: { tagState: "any", ...only } },
+    { name: "keep-latest-2", action: { type: "Keep" }, mostRecentVersions: { ...only, keepCount: 2 } },
+  ]);
+});
+
+test("a cleanup policy that can't be set is reported, and the deploy goes on", { skip }, () => {
+  const run = deploy({ FAKE_POLICY_STATUS: "1" });
+  assert.ok(deployFlags(run).length > 0);
+  assert.match(run.output, /WARNING: .*old images/i);
 });
 
 test("the GitHub deploy waits for the checks and passes settings through as they are", () => {

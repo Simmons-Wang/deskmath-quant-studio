@@ -22,10 +22,11 @@ Full-stack quantitative mental-math & trading-games trainer built with **Next.js
 - Dual-viewport Playwright E2E: `npm run e2e` (`tsx scripts/e2e-verify.ts`, requires prior `npm run build`)
 
 ### Architecture Map
-- `src/app/api/` — 16 Next.js 16 App Router API routes (`force-dynamic`).
-- `src/lib/server/` — `auth.ts` (optional Firebase Admin token check + `ALLOWED_EMAILS`), `store.ts` (`DeskMathStore` interface implemented by `LocalJsonStore` and `GcpFirestoreStore`), `gemini.ts` (tiered `@google/genai` coach + deterministic local fallback).
-- `src/lib/math.ts` & `src/lib/quantDrills.ts` — mental-math problem generation, error classification, and spaced repetition.
-- `src/lib/games/` — pure game engines (`etfArbitrage`, `marketGame`, `tradingGame`) with co-located `*.test.ts` and shared `types.ts`.
+- `src/app/api/` — Next.js 16 App Router API routes (`force-dynamic`).
+- `src/lib/server/` — `auth.ts` (optional Firebase Admin token check + `ALLOWED_EMAILS`), `store.ts` (`DeskMathStore` interface implemented by `LocalJsonStore` and `GcpFirestoreStore`), `gemini.ts` (tiered `@google/genai` coach + deterministic local fallback), `requests.ts` (shapes of the JSON bodies that routes accept), `backup.ts` (streamed export), `log.ts` (error logs without keys or private text).
+- `src/lib/math.ts`, `src/lib/quantDrills.ts` & `src/lib/probDrills.ts` — mental-math, quant and probability problem generation, error classification, and spaced repetition.
+- `src/lib/fields.ts` & `src/lib/backupFormat.ts` — field checks shared by requests and backups. A new field on a stored record needs a check here before it compiles.
+- `src/lib/games/` — pure game engines (`etfArbitrage`, `marketGame`, `tradingGame`, `pokerGame`) with co-located `*.test.ts` and shared `types.ts`.
 - `src/components/` & `src/components/games/` — client workbenches and game UIs styled with Vanilla CSS in `src/app/globals.css`.
 
 ### Core Invariants
