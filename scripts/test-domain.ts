@@ -524,8 +524,11 @@ async function run() {
     assert.equal(gameSummary.byGame.poker_ev.bestPnl, 14.75);
     assert.equal(gameSummary.byGame.poker_ev.unit, "bb");
 
-    const exported = await store.exportAllData();
-    assert.equal(exported.gameSessions.length, 4);
+    let exportedGames = 0;
+    for await (const page of (await store.exportAllData()).lists.gameSessions) {
+      exportedGames += page.length;
+    }
+    assert.equal(exportedGames, 4);
 
     await store.resetTrainingData();
     const afterReset = await store.getGameSessions(10);

@@ -12,6 +12,8 @@ interface QuerySpec {
   filters: Array<{ field: string; op: "==" | "<="; value: unknown }>;
   order: { field: string; direction: "asc" | "desc" } | null;
   limit: number;
+  /** The last document of the previous page. */
+  after?: [string, DocData];
 }
 
 const MAX_TRANSACTION_ATTEMPTS = 5;
@@ -147,6 +149,11 @@ class FakeQuery {
     return new FakeQuery(this.db, this.path, { ...this.spec, order: { field, direction } });
   }
 
+  startAfter(last: { id: string; data: () => DocData }) {
+    if (!this.spec.order) throw new Error("FakeFirestore needs an orderBy before startAfter");
+    return new FakeQuery(this.db, this.path, { ...this.spec, after: [last.id, last.data()] });
+  }
+
   limit(limit: number) {
     if (!Number.isInteger(limit) || limit < 0) throw new Error(`Invalid query limit ${limit}`);
     return new FakeQuery(this.db, this.path, { ...this.spec, limit });
@@ -182,7 +189,7 @@ class FakeQuery {
   }
 
   private matches(): Array<[string, DocData]> {
-    const { filters, limit } = this.spec;
+    const { filters, limit, after } = this.spec;
     const inequality = filters.find((f) => f.op !== "==");
     const order =
       this.spec.order ??
@@ -203,12 +210,10 @@ class FakeQuery {
     );
     // Ties, and queries with no order, go by document ID.
     const sign = order?.direction === "desc" ? -1 : 1;
-    rows.sort(
-      ([idA, a], [idB, b]) =>
-        sign *
-        ((order ? compareValues(a[order.field], b[order.field]) : 0) || compareValues(idA, idB)),
-    );
-    return rows.slice(0, limit);
+    const compare = ([idA, a]: [string, DocData], [idB, b]: [string, DocData]) =>
+      sign * ((order ? compareValues(a[order.field], b[order.field]) : 0) || compareValues(idA, idB));
+    rows.sort(compare);
+    return rows.filter((row) => !after || compare(row, after) > 0).slice(0, limit);
   }
 }
 

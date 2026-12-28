@@ -606,6 +606,10 @@ function SettingsFormBody({
             <Download size={14} aria-hidden="true" /> Export JSON Backup
           </a>
         </div>
+        <p className="hint">
+          The backup holds every drill, question, review card, game and coach
+          message, plus your settings. It never includes your Gemini key.
+        </p>
 
         <div className="danger-zone">
           <div>
