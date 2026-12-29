@@ -47,7 +47,14 @@ chmod +x scripts/deploy-gcp.sh
 
 [`scripts/deploy-gcp.sh`](scripts/deploy-gcp.sh) automatically configures:
 1. **APIs**: Cloud Run, Cloud Build, Artifact Registry, Firestore, Cloud Storage, Secret Manager, and Cloud Text-to-Speech.
-2. **Least-Privilege Service Account**: `roles/datastore.user`, `roles/storage.objectAdmin`, `roles/secretmanager.secretAccessor`.
+2. **Least-Privilege Service Account**: `roles/datastore.user` on the project, `roles/storage.objectAdmin` on the app's own bucket only, and `roles/secretmanager.secretAccessor` on its own Gemini key only. Versions before 29 December 2026 granted the last two on the whole project, and a new deploy does not take them back. After that deploy, run this once for each of the two roles:
+
+   ```bash
+   gcloud projects remove-iam-policy-binding your-project-id \
+     --member=serviceAccount:deskmath-runner@your-project-id.iam.gserviceaccount.com \
+     --role=roles/secretmanager.secretAccessor --condition=None
+   ```
+
 3. **Cloud Firestore (Native, `us-central1`)** & **GCS Bucket** (uniform bucket-level access).
 4. **Artifact Registry** with a cleanup policy that keeps this service's latest 2 images and deletes older ones within about a day (to stay near the Always-Free 0.5 GB limit). Cloud Run keeps its own copy of the images it runs.
 5. **Secret Manager** (`deskmath-gemini-api-key`, when provided) + **Cloud Run** deployment (`--min-instances=0 --max-instances=2 --cpu=1 --memory=512Mi`) + live `/api/health` smoke check.

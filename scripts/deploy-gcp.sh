@@ -114,16 +114,13 @@ if ! gcloud iam service-accounts describe "${SA_EMAIL}" --project="${PROJECT_ID}
   sleep 5
 fi
 
-for ROLE in \
-  "roles/datastore.user" \
-  "roles/storage.objectAdmin" \
-  "roles/secretmanager.secretAccessor"; do
-  gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
-    --member="serviceAccount:${SA_EMAIL}" \
-    --role="${ROLE}" \
-    --condition=None \
-    --quiet >/dev/null
-done
+# Only the database role covers the whole project. The bucket and the Gemini key are granted one by one
+# below, so the app cannot reach the files and secrets of anything else in the project.
+gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/datastore.user" \
+  --condition=None \
+  --quiet >/dev/null
 
 echo "==> 3. Ensuring Cloud Firestore (Native mode in ${REGION})..."
 if ! gcloud firestore databases describe --database="(default)" --project="${PROJECT_ID}" >/dev/null 2>&1; then
@@ -142,6 +139,10 @@ if ! gcloud storage buckets describe "gs://${GCS_BUCKET}" --project="${PROJECT_I
     --uniform-bucket-level-access \
     --project="${PROJECT_ID}"
 fi
+gcloud storage buckets add-iam-policy-binding "gs://${GCS_BUCKET}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/storage.objectAdmin" \
+  --project="${PROJECT_ID}" >/dev/null
 
 echo "==> 5. Ensuring Artifact Registry (${AR_REPO}) with 2-image cleanup policy..."
 if ! gcloud artifacts repositories describe "${AR_REPO}" --location="${REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
@@ -186,6 +187,10 @@ if ! gcloud secrets describe "${SECRET_NAME}" --project="${PROJECT_ID}" >/dev/nu
     --replication-policy="automatic" \
     --project="${PROJECT_ID}"
 fi
+gcloud secrets add-iam-policy-binding "${SECRET_NAME}" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/secretmanager.secretAccessor" \
+  --project="${PROJECT_ID}" >/dev/null
 
 if [[ -n "${GEMINI_API_KEY:-}" ]]; then
   printf "%s" "${GEMINI_API_KEY}" | gcloud secrets versions add "${SECRET_NAME}" --data-file=- --project="${PROJECT_ID}" >/dev/null
