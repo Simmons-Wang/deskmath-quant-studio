@@ -207,6 +207,24 @@ test("the Gemini key secret replaces a plain GEMINI_API_KEY setting", { skip }, 
   assert.equal(withoutSecret.some((flag) => flag.includes("GEMINI_API_KEY")), false);
 });
 
+test("the app gets access to its own bucket and key, not to every one in the project", { skip }, () => {
+  const run = deploy({});
+  assert.equal(run.status, 0, run.output);
+  const grants = run.calls
+    .filter((args) => args.includes("add-iam-policy-binding"))
+    .map((args) => {
+      const after = args.slice(1, args.indexOf("add-iam-policy-binding"));
+      const target = args[args.indexOf("add-iam-policy-binding") + 1];
+      assert.ok(args.includes("--member=serviceAccount:deskmath-runner@demo-project.iam.gserviceaccount.com"));
+      return [...after, target, args.find((arg) => arg.startsWith("--role="))?.slice(7)].join(" ");
+    });
+  assert.deepEqual(grants, [
+    "projects demo-project roles/datastore.user",
+    "storage buckets gs://demo-project-deskmath-media roles/storage.objectAdmin",
+    "secrets deskmath-gemini-api-key roles/secretmanager.secretAccessor",
+  ]);
+});
+
 test("old images of this service are deleted, except the latest two", { skip }, () => {
   const run = deploy({ SERVICE_NAME: "my-math" });
   assert.equal(run.status, 0, run.output);
